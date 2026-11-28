@@ -17,6 +17,8 @@
 /** @typedef {import('@manga-list/plugin-sdk').PluginEntryDisplay} PluginEntryDisplay */
 /** @typedef {import('@manga-list/plugin-sdk').PluginDisplaySite} PluginDisplaySite */
 /** @typedef {import('@manga-list/plugin-sdk').PluginDisplayFolder} PluginDisplayFolder */
+/** A site HakuNeko's connector cache declares: its name, and its address when the file states one. */
+/** @typedef {{ label?: string, address?: string }} ConnectorSite */
 
 /** @param {string} connector @param {string} mangaKey @returns {string} */
 function encodeEntryId(connector, mangaKey) {
@@ -162,22 +164,59 @@ function cardSummary(bookmark) {
 }
 
 /**
+ * The page's cover: its `og:image` (either attribute order, either quote), or '' when it names none.
+ * @param {unknown} html
+ * @returns {string}
+ */
+function ogImage(html) {
+  if (typeof html !== 'string') return '';
+  const m = html.match(/<meta[^>]+property=["']og:image["'][^>]+content=["']([^"']+)["']/i)
+    || html.match(/<meta[^>]+content=["']([^"']+)["'][^>]+property=["']og:image["']/i);
+  return m ? m[1] : '';
+}
+
+/**
+ * The series' address on its site: the series key when it is a full URL, else the site's address joined with the key
+ * when the key is a path from the site's root (`/manga/…`); null otherwise (no address for the site, or a key that is
+ * an id, not a path).
+ * @param {Bookmark} bookmark
+ * @param {ConnectorSite | undefined} site
+ * @returns {string | null}
+ */
+function seriesAddress(bookmark, site) {
+  const key = bookmark.key.manga;
+  const url = canonicalUrl(key);
+  if (url) return url;
+  if (site && site.address && typeof key === 'string' && key.startsWith('/')) return `${site.address}${key}`;
+  return null;
+}
+
+/**
  * A32: the record a search candidate carries, without its identity: the bookmark's title, its site (the connector's id
- * and label, the series key as `path` when it is a site path), the last chapter read, the download folder, and the series
- * key as its one link when it is a full URL (a path gives no link, the site's address being unknown). HakuNeko holds no
+ * and label, its address when the connector cache gives one, the series key as `path` when it is not a full URL), the
+ * last chapter read, the download folder, and the series' address as its one link (`seriesAddress`). HakuNeko holds no
  * cover, status, genres or description; a field it does not hold is absent.
  * @param {Bookmark} bookmark
- * @param {{ chapterByKey: Map<string, Chaptermark>, folder: PluginDisplayFolder }} held
+ * @param {{ chapterByKey: Map<string, Chaptermark>, folder: PluginDisplayFolder, sites?: Map<string, ConnectorSite> }} held
  * @returns {PluginEntryRecord}
  */
-function entryRecord(bookmark, { chapterByKey, folder }) {
+function entryRecord(bookmark, { chapterByKey, folder, sites }) {
   const connector = bookmark.key.connector;
-  const label = bookmark.title.connector || connectorLabel(connector);
-  const url = canonicalUrl(bookmark.key.manga);
+  const known = connector && sites ? sites.get(connector) : undefined;
+  const label = bookmark.title.connector || (known && known.label) || connectorLabel(connector);
+  const keyUrl = canonicalUrl(bookmark.key.manga);
+  const url = seriesAddress(bookmark, known);
   const chapter = parseChapterTitle(chapterTitleOf(bookmark, chapterByKey));
   const links = url ? [{ label, url, type: 'site' }] : [];
   /** @type {PluginDisplaySite | undefined} */
-  const site = connector ? { id: connector, label, ...(!url && bookmark.key.manga ? { path: bookmark.key.manga } : {}) } : undefined;
+  const site = connector
+    ? {
+      id: connector,
+      label,
+      ...(known && known.address ? { address: known.address } : {}),
+      ...(!keyUrl && bookmark.key.manga ? { path: bookmark.key.manga } : {}),
+    }
+    : undefined;
   const title = bookmark.title.manga;
   /** @type {PluginEntryDisplay} */
   const display = {
@@ -273,7 +312,7 @@ function matchScore(sTerm, sTitle, opts) {
 
 module.exports = {
   encodeEntryId, decodeEntryId, isValidBookmark, bookmarksById, indexChaptermarks, chapterTitleOf, parseChapterTitle,
-  formatChapterTitle, connectorLabel, deriveFolder, canonicalUrl, readingListEntry, contribution, cardSummary,
-  entryRecord,
+  formatChapterTitle, connectorLabel, deriveFolder, canonicalUrl, seriesAddress, readingListEntry, contribution, cardSummary,
+  entryRecord, ogImage,
   workspaceEntry, resolveSort, levenshtein, matchScore,
 };

@@ -15,7 +15,10 @@
  *
  * Contract 4.4.0: each search candidate carries its record (A32) — the bookmark's site, last chapter read and folder;
  * and `allHits` answers every matching bookmark up to `search.resultCap` (A35, A36). The candidates are the bookmarks
- * (A38). HakuNeko is its three granted paths and nothing else. No `search.lookup`.
+ * (A38). HakuNeko is its four granted paths and nothing else: the connector cache gives each site's address, so a
+ * candidate on a known site carries the series' address as its `canonicalUrl` and its link. `search.lookup` answers one
+ * bookmark opened, with its cover read from the series' page on its site: the one thing HakuNeko has for a title beyond
+ * its search answer (contract §2).
  */
 
 const path = require('path');
@@ -46,6 +49,19 @@ const clientOf = (view) => view.client;
 function bookmarkFor(byId, pluginEntryId) {
   const decoded = map.decodeEntryId(pluginEntryId);
   return decoded ? byId.get(map.encodeEntryId(decoded.connector, decoded.mangaKey)) : undefined;
+}
+
+/**
+ * The series' cover: the `og:image` of its page, one request, a relative address made absolute. Null when the page
+ * names none; a refused or failed request throws (the caller keeps the lookup's answer without a cover).
+ * @param {{ get: (url: string, config?: Record<string, unknown>) => Promise<{ data?: unknown }> }} http
+ * @param {string} pageUrl
+ * @returns {Promise<string | null>}
+ */
+async function pageCover(http, pageUrl) {
+  const response = await http.get(pageUrl, { headers: { 'User-Agent': 'manga-list-hakuneko' }, responseType: 'text' });
+  const image = map.ogImage(response && response.data);
+  return image ? new URL(image, pageUrl).href : null;
 }
 
 /**
@@ -103,16 +119,41 @@ module.exports = definePlugin({
       const answered = hits.sort((a, b) => b.confidence - a.confidence).slice(0, limit);
       if (!answered.length) return [];
       const chapterByKey = map.indexChaptermarks(await client.chaptermarks());
+      const sites = await client.sites();
       return answered.map(({ pluginEntryId, bookmark, confidence }) => {
         const folderPath = map.deriveFolder(client.downloadBaseDir, bookmark.title.manga);
         return {
           pluginEntryId,
           title: bookmark.title.manga,
           confidence,
-          canonicalUrl: map.canonicalUrl(bookmark.key.manga),
-          detail: map.entryRecord(bookmark, { chapterByKey, folder: { path: folderPath, exists: client.folderExists(folderPath) } }),
+          canonicalUrl: map.seriesAddress(bookmark, sites.get(bookmark.key.connector)),
+          detail: map.entryRecord(bookmark, { chapterByKey, folder: { path: folderPath, exists: client.folderExists(folderPath) }, sites }),
         };
       });
+    },
+
+    /**
+     * `search.lookup` (A33): the bookmark opened, in full — its contribution, its series' address as `canonicalUrl`, its
+     * record's display part, and its cover: the `og:image` of the series' page, read once, only here, never on search.
+     * A bookmark whose site has no address is never read; a page that refuses, fails or names none leaves no cover, the
+     * lookup still answering. An id with no bookmark is `not_found`.
+     * @param {string} pluginEntryId
+     */
+    async lookup(view, pluginEntryId) {
+      const client = clientOf(view);
+      const bookmark = bookmarkFor(map.bookmarksById(await client.bookmarks()), pluginEntryId);
+      if (!bookmark) throw new PluginError('not_found', `No Hakuneko bookmark for '${String(pluginEntryId)}'`);
+      const chapterByKey = map.indexChaptermarks(await client.chaptermarks());
+      const sites = await client.sites();
+      const folderPath = map.deriveFolder(client.downloadBaseDir, bookmark.title.manga);
+      const record = map.entryRecord(bookmark, { chapterByKey, folder: { path: folderPath, exists: client.folderExists(folderPath) }, sites });
+      const address = map.seriesAddress(bookmark, sites.get(bookmark.key.connector));
+      const cover = address ? await pageCover(view.http, address).catch(() => null) : null;
+      return {
+        ...map.contribution(String(pluginEntryId), bookmark, chapterByKey, client.downloadBaseDir),
+        canonicalUrl: address,
+        display: { ...record.display, ...(cover ? { cover: { sizes: [{ url: cover }] } } : {}) },
+      };
     },
 
     /** `enrich`: per entry; an id with no bookmark is its entry's `not_found`. */

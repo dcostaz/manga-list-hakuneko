@@ -13,7 +13,7 @@ const path = require('path');
 const fs = require('fs').promises;
 const fsSync = require('fs');
 const os = require('os');
-const { runConformance, callContext, createStubContext } = require('@manga-list/plugin-sdk/testing');
+const { runConformance, callContext, createStubContext, createStubAxios } = require('@manga-list/plugin-sdk/testing');
 const { isPluginError, validateResult } = require('@manga-list/plugin-sdk');
 
 const REG = path.join(__dirname, '..', '..', 'src', 'runtime', 'apiwrappers', 'reg-hakuneko');
@@ -35,6 +35,55 @@ const CHAPTERMARKS = [
   { mangaID: 'https://mangadex.org/title/one-piece', connectorID: 'mangadex', chapterID: 'https://mangadex.org/title/one-piece/Chapter 1100/', chapterTitle: 'Chapter 1100' },
 ];
 
+/**
+ * A connector cache: `mjs/connectors/<name>` per file, and `version`.
+ * @param {string} cachePath @param {Record<string, string>} files @param {string} version
+ */
+async function writeConnectors(cachePath, files, version) {
+  const dir = path.join(cachePath, 'mjs', 'connectors');
+  await fs.mkdir(dir, { recursive: true });
+  for (const [name, source] of Object.entries(files)) await fs.writeFile(path.join(dir, name), source, 'utf8');
+  await fs.writeFile(path.join(cachePath, 'version'), version, 'utf8');
+}
+
+/** HakuNeko's connector files, as its cache holds them: a literal address, one set at run time, one with no id. */
+const CONNECTORS = {
+  'ManhuaUS.mjs': `import WordPressMadara from './templates/WordPressMadara.mjs';
+
+export default class ManhuaUS extends WordPressMadara {
+    constructor() {
+        super();
+        super.id = 'manhuaus';
+        super.label = 'ManhuaUS';
+        this.tags = [ 'manga', 'english' ];
+        this.url = 'https://manhuaus.com/';
+    }
+}
+`,
+  'MangaDex.mjs': `export default class MangaDex extends Connector {
+    constructor() {
+        super();
+        super.id = "mangadex";
+        super.label = "MangaDex";
+        this.url = "https://mangadex.org";
+    }
+}
+`,
+  'AsuraScans.mjs': `export default class AsuraScans extends Connector {
+    constructor() {
+        super();
+        super.id = 'asurascans';
+        super.label = 'Asura Scans';
+    }
+    async _initializeConnector() {
+        this.url = await Engine.Request.fetchUI(request, 'window.location.origin');
+    }
+}
+`,
+  'Template.mjs': 'export default class Template extends Connector {}\n',
+  'notes.txt': "super.id = 'ignored'; this.url = 'https://ignored.example';\n",
+};
+
 const LEGEND = map.encodeEntryId('manhuaus', '/manga/legend-of-star-general/');
 const ONE_PIECE = map.encodeEntryId('mangadex', 'https://mangadex.org/title/one-piece');
 const SOLO = map.encodeEntryId('mangalist', '/manga/solo-leveling');
@@ -42,7 +91,9 @@ const BLEACH = map.encodeEntryId('mangadex', '/manga/bleach');
 
 /**
  * Fixture files in a temp folder and an instance; `ctx()` is a call carrying their grant; `settings` are the instance's.
- * @param {{ bookmarks?: object[], chaptermarks?: object[], settings?: Record<string, unknown> }} [opts]
+ * The connector cache is empty unless `connectors` names its files (`{ 'Name.mjs': source }`), with `version`.
+ * `pages` answers the web: `(url) => { status, data }`, an empty page by default; `axios.calls` holds every request.
+ * @param {{ bookmarks?: object[], chaptermarks?: object[], settings?: Record<string, unknown>, connectors?: Record<string, string>, version?: string, pages?: (url: string) => { status: number, data: unknown } }} [opts]
  */
 async function setup(opts = {}) {
   const baseDir = await fs.mkdtemp(path.join(os.tmpdir(), 'hakuneko-test-'));
@@ -50,13 +101,17 @@ async function setup(opts = {}) {
     downloadBaseDir: baseDir,
     bookmarksPath: path.join(baseDir, 'hakuneko.bookmarks'),
     chaptermarksPath: path.join(baseDir, 'hakuneko.chaptermarks'),
+    connectorCachePath: path.join(baseDir, 'cache'),
   };
   await fs.writeFile(grant.bookmarksPath, JSON.stringify(opts.bookmarks || BOOKMARKS, null, 2), 'utf8');
   await fs.writeFile(grant.chaptermarksPath, JSON.stringify(opts.chaptermarks || CHAPTERMARKS, null, 2), 'utf8');
+  if (opts.connectors) await writeConnectors(grant.connectorCachePath, opts.connectors, opts.version || '1');
   const serviceSettings = { bookmarksPath: '/never/read/from/settings', ...(opts.settings || {}) };
-  const instance = await descriptor.WrapperClass.init({ context: createStubContext(), serviceSettings });
+  const pages = opts.pages || (() => ({ status: 200, data: '<html></html>' }));
+  const axios = createStubAxios((/** @type {Record<string, any>} */ config) => pages(String(config.url || '')));
+  const instance = await descriptor.WrapperClass.init({ context: createStubContext({ axios }), serviceSettings });
   const ctx = (/** @type {Record<string, any>} */ overrides = {}) => callContext({ credential: grant, identity: 'user-slot', scope: 'user-label', ...overrides });
-  return { baseDir, grant, instance, ctx, cleanup: () => fs.rm(baseDir, { recursive: true, force: true }) };
+  return { baseDir, grant, instance, ctx, axios, cleanup: () => fs.rm(baseDir, { recursive: true, force: true }) };
 }
 
 test('the contract suite, the adapter cases among them, passes with 0 failures', async () => {
@@ -76,6 +131,7 @@ test('the contract suite, the adapter cases among them, passes with 0 failures',
         unsubscribe: [[BLEACH]],
         summarizeEntries: [[LEGEND, ONE_PIECE]],
         getEntry: [ONE_PIECE],
+        lookup: [ONE_PIECE],
       },
     });
     assert.deepEqual(report.failed, []);
@@ -100,11 +156,11 @@ test('the contract suite, the adapter cases among them, passes with 0 failures',
   }
 });
 
-test('the descriptor and manifest: contract 4.4.0, file-path declared by its three path settings, the whole holding', () => {
+test('the descriptor and manifest: contract 4.4.0, file-path declared by its four path settings, the whole holding', () => {
   assert.equal(descriptor.pluginName, 'hakuneko');
   assert.equal(descriptor.displayName, 'HakuNeko');
   assert.equal(manifest.pluginContractVersion, '4.4.0');
-  assert.deepEqual(manifest.filePathOptions.fields.map((/** @type {any} */ f) => f.key), ['downloadBaseDir', 'bookmarksPath', 'chaptermarksPath']);
+  assert.deepEqual(manifest.filePathOptions.fields.map((/** @type {any} */ f) => f.key), ['downloadBaseDir', 'bookmarksPath', 'chaptermarksPath', 'connectorCachePath']);
   assert.deepEqual(manifest.watchOptions, { wholeHolding: true }, 'every bookmark is on the list read (A28)');
   assert.ok(manifest.capabilities.includes('subscribe.add') && manifest.capabilities.includes('subscribe.remove'), 'add declares remove (A29)');
   assert.equal(descriptor.WrapperClass.prototype.pullProgressBatch, undefined, 'the transitional read is gone (A27)');
@@ -444,7 +500,7 @@ test('search - allHits answers every matching bookmark up to search.resultCap (A
   }
 });
 
-test('the settings declare search.resultCap as agreed: number, default 25, 1-25, basic, performance; no new path field', () => {
+test('the settings declare search.resultCap as agreed: number, default 25, 1-25, basic, performance; the connector cache the one new path field', () => {
   const settingsDoc = require(path.join(REG, 'hakuneko-plugin-settings.json'));
   const cap = settingsDoc.schema['search.resultCap'];
   assert.equal(cap.type, 'number');
@@ -454,8 +510,13 @@ test('the settings declare search.resultCap as agreed: number, default 25, 1-25,
   assert.equal(cap.readOnly, false);
   assert.equal(cap.category, 'performance');
   assert.equal(settingsDoc.settings['search.resultCap'], 25);
-  assert.deepEqual(manifest.filePathOptions.fields.map((/** @type {any} */ f) => f.key), ['downloadBaseDir', 'bookmarksPath', 'chaptermarksPath']);
-  assert.ok(!manifest.capabilities.includes('search.lookup'), 'HakuNeko declares no lookup');
+  assert.deepEqual(manifest.filePathOptions.fields.map((/** @type {any} */ f) => f.key), ['downloadBaseDir', 'bookmarksPath', 'chaptermarksPath', 'connectorCachePath']);
+  const cache = settingsDoc.schema.connectorCachePath;
+  assert.equal(cache.type, 'path');
+  assert.equal(cache.uiHints.pathType, 'directory');
+  assert.equal(cache.default, '%USER_HOME%\\AppData\\Local\\hakuneko-desktop\\cache', 'HakuNeko\'s standard cache: a call is never refused for it (a path grant has no optional field)');
+  assert.equal(settingsDoc.settings.connectorCachePath, cache.default);
+  assert.ok(manifest.capabilities.includes('search.lookup'), 'HakuNeko declares its lookup: the cover read when a result is opened');
 });
 
 test('the mapping - entryRecord is pure and holds only what HakuNeko holds', () => {
@@ -469,3 +530,153 @@ test('the mapping - entryRecord is pure and holds only what HakuNeko holds', () 
   const linked = map.entryRecord(url, { chapterByKey: new Map(), folder: { path: '/d/One Piece/', exists: true } });
   assert.deepEqual(linked.display && linked.display.links, [{ label: 'MangaDex', url: 'https://mangadex.org/title/one-piece', type: 'site' }], 'a full-URL key is its one link');
 });
+
+// Plan-2026Q4-hakuneko-site-addresses-and-covers, Phase 1: each site's address from HakuNeko's connector cache.
+
+test('the connector cache - each file\'s id, name and literal address; one set at run time has none; no id or not .mjs is passed over; a missing folder is none', async () => {
+  const { readConnectorSites } = require(path.join(REG, 'hakuneko-source.cjs'));
+  const env = await setup({ connectors: CONNECTORS });
+  try {
+    const sites = await readConnectorSites(env.grant.connectorCachePath);
+    assert.deepEqual([...sites.entries()].sort(), [
+      ['asurascans', { label: 'Asura Scans' }],
+      ['mangadex', { label: 'MangaDex', address: 'https://mangadex.org' }],
+      ['manhuaus', { label: 'ManhuaUS', address: 'https://manhuaus.com' }],
+    ]);
+    assert.equal((await readConnectorSites(path.join(env.baseDir, 'no-such-cache'))).size, 0);
+  } finally {
+    await env.cleanup();
+  }
+});
+
+test('search - a known site\'s address: a path key joined with it, a full-URL key as it is, an id key no link; no connector, no address', async () => {
+  const ZERO = { title: { connector: 'ManhuaUS', manga: 'Quiet Game' }, key: { connector: 'manhuaus', manga: '89_quiet-game' } };
+  const env = await setup({ connectors: CONNECTORS, bookmarks: [...BOOKMARKS, ZERO] });
+  try {
+    const all = await env.instance.search(['Legend of Star General', 'One Piece', 'Solo Leveling', 'Bleach', 'Quiet Game'], { allHits: true }, env.ctx());
+    assert.deepEqual(validateResult('search', all, { manifest }), []);
+    const byId = new Map(all.map((/** @type {any} */ c) => [c.pluginEntryId, c]));
+    const legend = byId.get(LEGEND);
+    assert.equal(legend.canonicalUrl, 'https://manhuaus.com/manga/legend-of-star-general/');
+    assert.deepEqual(legend.detail.display.site, { id: 'manhuaus', label: 'ManhuaUS', address: 'https://manhuaus.com', path: '/manga/legend-of-star-general/' });
+    assert.deepEqual(legend.detail.display.links, [{ label: 'ManhuaUS', url: 'https://manhuaus.com/manga/legend-of-star-general/', type: 'site' }]);
+    const onePiece = byId.get(ONE_PIECE);
+    assert.equal(onePiece.canonicalUrl, 'https://mangadex.org/title/one-piece', 'a full-URL key is the address, as HakuNeko opens it');
+    assert.deepEqual(onePiece.detail.display.site, { id: 'mangadex', label: 'MangaDex', address: 'https://mangadex.org' });
+    assert.equal(byId.get(BLEACH).canonicalUrl, 'https://mangadex.org/manga/bleach');
+    const solo = byId.get(SOLO);
+    assert.equal(solo.canonicalUrl, null, 'a site with no connector has no address');
+    assert.deepEqual(solo.detail.display.site, { id: 'mangalist', label: 'Manga List', path: '/manga/solo-leveling' });
+    assert.equal(solo.detail.display.links, undefined);
+    const zero = byId.get(map.encodeEntryId('manhuaus', '89_quiet-game'));
+    assert.equal(zero.canonicalUrl, null, 'a key that is an id, not a path, is never joined');
+    assert.deepEqual(zero.detail.display.site, { id: 'manhuaus', label: 'ManhuaUS', address: 'https://manhuaus.com', path: '89_quiet-game' });
+  } finally {
+    await env.cleanup();
+  }
+});
+
+test('the addresses stay out of what is stored: the reading list and the contribution as before', async () => {
+  const env = await setup({ connectors: CONNECTORS });
+  try {
+    const list = await env.instance.getReadingList(env.ctx());
+    const legend = list.find((/** @type {any} */ e) => e.pluginEntryId === LEGEND);
+    assert.equal(legend.canonicalUrl, null);
+    const [entry] = await env.instance.enrich([LEGEND], env.ctx());
+    assert.equal(entry.contribution.sourceLinks, undefined);
+    assert.equal(entry.contribution.canonicalUrl, undefined);
+  } finally {
+    await env.cleanup();
+  }
+});
+
+test('the connector cache is read again when its version changes, and only then', async () => {
+  const env = await setup({ connectors: CONNECTORS, version: 'A1' });
+  try {
+    const first = await env.instance.search('Legend of Star General', undefined, env.ctx());
+    assert.equal(first[0].canonicalUrl, 'https://manhuaus.com/manga/legend-of-star-general/');
+    const moved = CONNECTORS['ManhuaUS.mjs'].replace('https://manhuaus.com/', 'https://manhuaus.org');
+    await writeConnectors(env.grant.connectorCachePath, { 'ManhuaUS.mjs': moved }, 'A1');
+    const same = await env.instance.search('Legend of Star General', undefined, env.ctx());
+    assert.equal(same[0].canonicalUrl, 'https://manhuaus.com/manga/legend-of-star-general/', 'the same version: the sites kept');
+    await writeConnectors(env.grant.connectorCachePath, {}, 'A2');
+    const again = await env.instance.search('Legend of Star General', undefined, env.ctx());
+    assert.equal(again[0].canonicalUrl, 'https://manhuaus.org/manga/legend-of-star-general/', 'a new version: read again');
+  } finally {
+    await env.cleanup();
+  }
+});
+
+// Plan-2026Q4-hakuneko-site-addresses-and-covers, Phase 2: search.lookup and the cover from the series' page.
+
+test('lookup - the bookmark opened: its contribution, address and display, and its cover from the series\' page, read once', async () => {
+  const pages = (/** @type {string} */ url) => (url === 'https://manhuaus.com/manga/legend-of-star-general/'
+    ? { status: 200, data: '<html><head><meta property="og:image" content="https://manhuaus.com/covers/legend.jpg"></head></html>' }
+    : { status: 404, data: '' });
+  const env = await setup({ connectors: CONNECTORS, pages });
+  try {
+    await env.instance.search('Legend of Star General', { allHits: true }, env.ctx());
+    assert.equal(env.axios.calls.length, 0, 'a search never reads a page');
+    const detail = await env.instance.lookup(LEGEND, env.ctx());
+    assert.deepEqual(validateResult('lookup', detail, { manifest }), []);
+    assert.equal(detail.pluginEntryId, LEGEND);
+    assert.equal(detail.canonicalUrl, 'https://manhuaus.com/manga/legend-of-star-general/');
+    assert.deepEqual(detail.display.cover, { sizes: [{ url: 'https://manhuaus.com/covers/legend.jpg' }] });
+    assert.deepEqual(detail.display.site, { id: 'manhuaus', label: 'ManhuaUS', address: 'https://manhuaus.com', path: '/manga/legend-of-star-general/' });
+    assert.equal(detail.displayTitle, 'Legend of Star General');
+    assert.deepEqual(env.axios.calls.map((/** @type {any} */ c) => c.url), ['https://manhuaus.com/manga/legend-of-star-general/']);
+  } finally {
+    await env.cleanup();
+  }
+});
+
+test('lookup - a relative og:image made absolute; a refused page or one naming none leaves no cover, the lookup answering', async () => {
+  const pages = (/** @type {string} */ url) => {
+    if (url.endsWith('/one-piece')) return { status: 200, data: "<html><meta content='/covers/op.webp' property='og:image'></html>" };
+    if (url.endsWith('/manga/bleach')) return { status: 403, data: 'Just a moment...' };
+    return { status: 200, data: '<html><title>no cover</title></html>' };
+  };
+  const env = await setup({ connectors: CONNECTORS, pages });
+  try {
+    const onePiece = await env.instance.lookup(ONE_PIECE, env.ctx());
+    assert.deepEqual(onePiece.display.cover, { sizes: [{ url: 'https://mangadex.org/covers/op.webp' }] });
+    const bleach = await env.instance.lookup(BLEACH, env.ctx());
+    assert.equal(bleach.display.cover, undefined, 'refused (a protected site)');
+    assert.equal(bleach.canonicalUrl, 'https://mangadex.org/manga/bleach');
+    const legend = await env.instance.lookup(LEGEND, env.ctx());
+    assert.equal(legend.display.cover, undefined, 'the page names none');
+    assert.equal(env.axios.calls.length, 3, 'one request per lookup');
+  } finally {
+    await env.cleanup();
+  }
+});
+
+test('lookup - a site with no address is never read; an unknown id is not_found; an unreadable bookmarks file is source_error (A25)', async () => {
+  const env = await setup({ connectors: CONNECTORS });
+  try {
+    const solo = await env.instance.lookup(SOLO, env.ctx());
+    assert.equal(solo.canonicalUrl, null);
+    assert.equal(solo.display.cover, undefined);
+    assert.deepEqual(solo.display.site, { id: 'mangalist', label: 'Manga List', path: '/manga/solo-leveling' });
+    assert.equal(env.axios.calls.length, 0, 'no address, no request');
+    await assert.rejects(env.instance.lookup(map.encodeEntryId('manhuaus', '/no-such'), env.ctx()), (e) => isPluginError(e) && e.code === 'not_found');
+    await fs.writeFile(env.grant.bookmarksPath, 'not json', 'utf8');
+    await assert.rejects(env.instance.lookup(LEGEND, env.ctx()), (e) => isPluginError(e) && e.code === 'source_error');
+  } finally {
+    await env.cleanup();
+  }
+});
+
+test('lookup - with no connector cache, the bookmark still answers: a full-URL key is read, a path key is not', async () => {
+  const env = await setup();
+  try {
+    const legend = await env.instance.lookup(LEGEND, env.ctx());
+    assert.equal(legend.canonicalUrl, null);
+    assert.equal(env.axios.calls.length, 0);
+    await env.instance.lookup(ONE_PIECE, env.ctx());
+    assert.deepEqual(env.axios.calls.map((/** @type {any} */ c) => c.url), ['https://mangadex.org/title/one-piece']);
+  } finally {
+    await env.cleanup();
+  }
+});
+
