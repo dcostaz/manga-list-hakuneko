@@ -31,7 +31,9 @@
       chapterTitle: v('chapterTitle') || null,
       // detail-only (getEntry) — absent on list rows
       folderPath: typeof v('folderPath') === 'string' ? v('folderPath') : null,
-      folderMatch: v('folderMatch') === 'present' ? true : (v('folderMatch') === 'missing' ? false : null)
+      folderMatch: v('folderMatch') === 'present' ? true : (v('folderMatch') === 'missing' ? false : null),
+      // the series' page on its site (detail-only): a web address, or null
+      seriesUrl: typeof v('seriesUrl') === 'string' && /^https?:\/\//i.test(v('seriesUrl')) ? v('seriesUrl') : null
     };
   }
 

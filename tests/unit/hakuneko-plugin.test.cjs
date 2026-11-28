@@ -680,3 +680,18 @@ test('lookup - with no connector cache, the bookmark still answers: a full-URL k
   }
 });
 
+test('getEntry - the series\' address for the panel\'s Open on {site}, where there is one; a list row carries none', async () => {
+  const env = await setup({ connectors: CONNECTORS });
+  try {
+    const legend = await env.instance.getEntry(LEGEND, env.ctx());
+    assert.deepEqual(legend.fields.seriesUrl, { type: 'text', value: 'https://manhuaus.com/manga/legend-of-star-general/' });
+    assert.equal((await env.instance.getEntry(ONE_PIECE, env.ctx())).fields.seriesUrl.value, 'https://mangadex.org/title/one-piece');
+    assert.equal((await env.instance.getEntry(SOLO, env.ctx())).fields.seriesUrl, undefined, 'no connector, no address');
+    const page = await env.instance.listEntries({}, { page: 1, pageSize: 10 }, env.ctx());
+    assert.ok(page.entries.every((/** @type {any} */ e) => e.fields.seriesUrl === undefined));
+    assert.equal(env.axios.calls.length, 0, 'no page read');
+  } finally {
+    await env.cleanup();
+  }
+});
+

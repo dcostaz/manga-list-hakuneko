@@ -371,7 +371,9 @@ module.exports = definePlugin({
       if (!bookmark) throw new PluginError('not_found', `No Hakuneko bookmark for '${pluginEntryId}'`);
       const chapterByKey = map.indexChaptermarks(await client.chaptermarks());
       const folderPath = map.deriveFolder(client.downloadBaseDir, bookmark.title.manga);
-      return map.workspaceEntry(bookmark, chapterByKey, { folderPath, present: client.folderExists(folderPath) });
+      const sites = await client.sites();
+      const seriesUrl = map.seriesAddress(bookmark, sites.get(bookmark.key.connector));
+      return map.workspaceEntry(bookmark, chapterByKey, { folderPath, present: client.folderExists(folderPath), seriesUrl });
     },
   },
 });

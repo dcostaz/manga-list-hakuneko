@@ -231,10 +231,11 @@ function entryRecord(bookmark, { chapterByKey, folder, sites }) {
 
 /**
  * The plugin's own catalog entry (§5.4): `pluginEntryId` and `title` for the host; `fields`, which the workspace
- * surface renders, its own. `detail` adds the derived folder and whether it exists (one stat, so `getEntry` only).
+ * surface renders, its own. `detail` adds the derived folder and whether it exists (one stat, so `getEntry` only), and
+ * the series' address on its site where there is one (`seriesAddress`), for the panel's *Open on {site}*.
  * @param {Bookmark} bookmark
  * @param {Map<string, Chaptermark>} chapterByKey
- * @param {{ folderPath: string, present: boolean }} [detail]
+ * @param {{ folderPath: string, present: boolean, seriesUrl?: string | null }} [detail]
  */
 function workspaceEntry(bookmark, chapterByKey, detail) {
   /** @type {Record<string, { type: string, value: unknown }>} */
@@ -246,6 +247,7 @@ function workspaceEntry(bookmark, chapterByKey, detail) {
   if (detail) {
     fields.folderPath = { type: 'text', value: detail.folderPath };
     fields.folderMatch = { type: 'status', value: detail.present ? 'present' : 'missing' };
+    if (detail.seriesUrl) fields.seriesUrl = { type: 'text', value: detail.seriesUrl };
   }
   return { pluginEntryId: encodeEntryId(bookmark.key.connector, bookmark.key.manga), title: bookmark.title.manga, fields };
 }
