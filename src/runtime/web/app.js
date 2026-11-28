@@ -177,6 +177,7 @@
     html += '<div class="actions">';
     if (acts.canBookmark) html += '<button class="primary" data-act="bookmark">Add to mangalist</button>';
     if (acts.canFind) html += '<button data-act="find">Find in mangalist</button>';
+    if (d.seriesUrl) html += '<button data-act="site" title="' + esc(d.seriesUrl) + '">Open on ' + esc(d.connectorLabel || 'its site') + ' ↗</button>';
     if (d.folderMatch && L.folderUrl(d.folderPath)) html += '<button data-act="folder">Open folder ↗</button>';
     html += '</div>';
 
@@ -198,6 +199,8 @@
       req('find-in-mangalist', { pluginEntryId: id }).catch(function () {});
     } else if (act === 'folder') {
       req('open-url', { url: L.folderUrl(d.folderPath) }).catch(function () {});
+    } else if (act === 'site') {
+      req('open-url', { url: d.seriesUrl }).catch(function () {});
     }
   }
 

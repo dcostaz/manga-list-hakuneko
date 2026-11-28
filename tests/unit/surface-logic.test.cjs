@@ -79,3 +79,10 @@ test('pageCount - ceil(total / pageSize), never below 1', () => {
   assert.equal(L.pageCount({ totalCount: 50, pageSize: 50 }), 1);
   assert.equal(L.pageCount({ totalCount: 51, pageSize: 50 }), 2);
 });
+
+test('flattenEntry - the series\' page for Open on {site}: a web address only, else null', () => {
+  assert.equal(L.flattenEntry({ pluginEntryId: 'a', fields: { seriesUrl: { value: 'https://manhuaus.com/manga/x/' } } }).seriesUrl, 'https://manhuaus.com/manga/x/');
+  assert.equal(L.flattenEntry({ pluginEntryId: 'a', fields: { seriesUrl: { value: 'javascript:alert(1)' } } }).seriesUrl, null);
+  assert.equal(L.flattenEntry({ pluginEntryId: 'a', fields: {} }).seriesUrl, null);
+});
+

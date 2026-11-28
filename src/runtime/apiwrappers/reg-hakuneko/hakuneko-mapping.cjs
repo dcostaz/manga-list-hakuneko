@@ -164,6 +164,51 @@ function cardSummary(bookmark) {
 }
 
 /**
+ * A page title's text, its HTML entities decoded (numeric, and the common named ones).
+ * @param {string} text
+ * @returns {string}
+ */
+function decodeEntities(text) {
+  /** @type {Record<string, string>} */
+  const named = { amp: '&', quot: '"', apos: "'", lt: '<', gt: '>', nbsp: ' ' };
+  return text
+    .replace(/&#x([0-9a-f]+);/gi, (_, hex) => String.fromCodePoint(parseInt(hex, 16)))
+    .replace(/&#(\d+);/g, (_, dec) => String.fromCodePoint(Number(dec)))
+    .replace(/&([a-z]+);/gi, (whole, name) => named[name.toLowerCase()] ?? whole);
+}
+
+/**
+ * A title as compared: its letters and digits only, in any case, accents dropped.
+ * @param {unknown} text
+ * @returns {string}
+ */
+function titleKey(text) {
+  return decodeEntities(typeof text === 'string' ? text : '')
+    .normalize('NFKD')
+    .replace(/\p{M}+/gu, '')
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}]+/gu, '');
+}
+
+/**
+ * Whether a page names the series (Decision 7): its `og:title` or `<title>` holds one of the series' titles, or a page
+ * title of eight characters or more is held by one (a site's shorter name for it). A page that names none — a domain
+ * taken over by another site, a page that is not the series' — gives no cover.
+ * @param {unknown} html
+ * @param {string[]} titles the series' titles
+ * @returns {boolean}
+ */
+function pageNamesSeries(html, titles) {
+  if (typeof html !== 'string') return false;
+  const og = html.match(/<meta[^>]+property=["']og:title["'][^>]*?content=(["'])(.*?)\1/i)
+    || html.match(/<meta[^>]+content=(["'])(.*?)\1[^>]*?property=["']og:title["']/i);
+  const title = html.match(/<title[^>]*>([^<]*)<\/title>/i);
+  const pages = [og ? og[2] : '', title ? title[1] : ''].map(titleKey).filter(Boolean);
+  const series = titles.map(titleKey).filter((key) => key.length >= 3);
+  return pages.some((page) => series.some((name) => page.includes(name) || (page.length >= 8 && name.includes(page))));
+}
+
+/**
  * The page's cover: its `og:image` (either attribute order, either quote), or '' when it names none.
  * @param {unknown} html
  * @returns {string}
@@ -231,10 +276,11 @@ function entryRecord(bookmark, { chapterByKey, folder, sites }) {
 
 /**
  * The plugin's own catalog entry (§5.4): `pluginEntryId` and `title` for the host; `fields`, which the workspace
- * surface renders, its own. `detail` adds the derived folder and whether it exists (one stat, so `getEntry` only).
+ * surface renders, its own. `detail` adds the derived folder and whether it exists (one stat, so `getEntry` only), and
+ * the series' address on its site where there is one (`seriesAddress`), for the panel's *Open on {site}*.
  * @param {Bookmark} bookmark
  * @param {Map<string, Chaptermark>} chapterByKey
- * @param {{ folderPath: string, present: boolean }} [detail]
+ * @param {{ folderPath: string, present: boolean, seriesUrl?: string | null }} [detail]
  */
 function workspaceEntry(bookmark, chapterByKey, detail) {
   /** @type {Record<string, { type: string, value: unknown }>} */
@@ -246,6 +292,7 @@ function workspaceEntry(bookmark, chapterByKey, detail) {
   if (detail) {
     fields.folderPath = { type: 'text', value: detail.folderPath };
     fields.folderMatch = { type: 'status', value: detail.present ? 'present' : 'missing' };
+    if (detail.seriesUrl) fields.seriesUrl = { type: 'text', value: detail.seriesUrl };
   }
   return { pluginEntryId: encodeEntryId(bookmark.key.connector, bookmark.key.manga), title: bookmark.title.manga, fields };
 }
@@ -313,6 +360,6 @@ function matchScore(sTerm, sTitle, opts) {
 module.exports = {
   encodeEntryId, decodeEntryId, isValidBookmark, bookmarksById, indexChaptermarks, chapterTitleOf, parseChapterTitle,
   formatChapterTitle, connectorLabel, deriveFolder, canonicalUrl, seriesAddress, readingListEntry, contribution, cardSummary,
-  entryRecord, ogImage,
+  entryRecord, ogImage, pageNamesSeries, titleKey,
   workspaceEntry, resolveSort, levenshtein, matchScore,
 };
