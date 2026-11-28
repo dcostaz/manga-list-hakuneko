@@ -37,6 +37,11 @@
         "key": "chaptermarksPath",
         "label": "Hakuneko chaptermarks file",
         "kind": "file"
+      },
+      {
+        "key": "connectorCachePath",
+        "label": "HakuNeko connector cache",
+        "kind": "directory"
       }
     ]
   },

@@ -15,7 +15,8 @@
  *
  * Contract 4.4.0: each search candidate carries its record (A32) — the bookmark's site, last chapter read and folder;
  * and `allHits` answers every matching bookmark up to `search.resultCap` (A35, A36). The candidates are the bookmarks
- * (A38). HakuNeko is its three granted paths and nothing else. No `search.lookup`.
+ * (A38). HakuNeko is its four granted paths and nothing else: the connector cache gives each site's address, so a
+ * candidate on a known site carries the series' address as its `canonicalUrl` and its link. No `search.lookup`.
  */
 
 const path = require('path');
@@ -103,14 +104,15 @@ module.exports = definePlugin({
       const answered = hits.sort((a, b) => b.confidence - a.confidence).slice(0, limit);
       if (!answered.length) return [];
       const chapterByKey = map.indexChaptermarks(await client.chaptermarks());
+      const sites = await client.sites();
       return answered.map(({ pluginEntryId, bookmark, confidence }) => {
         const folderPath = map.deriveFolder(client.downloadBaseDir, bookmark.title.manga);
         return {
           pluginEntryId,
           title: bookmark.title.manga,
           confidence,
-          canonicalUrl: map.canonicalUrl(bookmark.key.manga),
-          detail: map.entryRecord(bookmark, { chapterByKey, folder: { path: folderPath, exists: client.folderExists(folderPath) } }),
+          canonicalUrl: map.seriesAddress(bookmark, sites.get(bookmark.key.connector)),
+          detail: map.entryRecord(bookmark, { chapterByKey, folder: { path: folderPath, exists: client.folderExists(folderPath) }, sites }),
         };
       });
     },
