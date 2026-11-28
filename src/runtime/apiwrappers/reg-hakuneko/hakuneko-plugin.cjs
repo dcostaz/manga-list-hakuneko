@@ -52,16 +52,20 @@ function bookmarkFor(byId, pluginEntryId) {
 }
 
 /**
- * The series' cover: the `og:image` of its page, one request, a relative address made absolute. Null when the page
- * names none; a refused or failed request throws (the caller keeps the lookup's answer without a cover).
+ * The series' cover: the `og:image` of its page, one request, a relative address made absolute, taken only when the
+ * page names the series (Decision 7: a site's domain taken over by another site names something else). Null when the
+ * page names no image or not the series; a refused or failed request throws (the caller keeps the lookup's answer
+ * without a cover).
  * @param {{ get: (url: string, config?: Record<string, unknown>) => Promise<{ data?: unknown }> }} http
  * @param {string} pageUrl
+ * @param {string[]} titles the series' titles
  * @returns {Promise<string | null>}
  */
-async function pageCover(http, pageUrl) {
+async function pageCover(http, pageUrl, titles) {
   const response = await http.get(pageUrl, { headers: { 'User-Agent': 'manga-list-hakuneko' }, responseType: 'text' });
-  const image = map.ogImage(response && response.data);
-  return image ? new URL(image, pageUrl).href : null;
+  const html = response && response.data;
+  const image = map.ogImage(html);
+  return image && map.pageNamesSeries(html, titles) ? new URL(image, pageUrl).href : null;
 }
 
 /**
@@ -148,7 +152,7 @@ module.exports = definePlugin({
       const folderPath = map.deriveFolder(client.downloadBaseDir, bookmark.title.manga);
       const record = map.entryRecord(bookmark, { chapterByKey, folder: { path: folderPath, exists: client.folderExists(folderPath) }, sites });
       const address = map.seriesAddress(bookmark, sites.get(bookmark.key.connector));
-      const cover = address ? await pageCover(view.http, address).catch(() => null) : null;
+      const cover = address ? await pageCover(view.http, address, [bookmark.title.manga]).catch(() => null) : null;
       return {
         ...map.contribution(String(pluginEntryId), bookmark, chapterByKey, client.downloadBaseDir),
         canonicalUrl: address,
@@ -371,7 +375,9 @@ module.exports = definePlugin({
       if (!bookmark) throw new PluginError('not_found', `No Hakuneko bookmark for '${pluginEntryId}'`);
       const chapterByKey = map.indexChaptermarks(await client.chaptermarks());
       const folderPath = map.deriveFolder(client.downloadBaseDir, bookmark.title.manga);
-      return map.workspaceEntry(bookmark, chapterByKey, { folderPath, present: client.folderExists(folderPath) });
+      const sites = await client.sites();
+      const seriesUrl = map.seriesAddress(bookmark, sites.get(bookmark.key.connector));
+      return map.workspaceEntry(bookmark, chapterByKey, { folderPath, present: client.folderExists(folderPath), seriesUrl });
     },
   },
 });

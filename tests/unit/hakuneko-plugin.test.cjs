@@ -611,7 +611,7 @@ test('the connector cache is read again when its version changes, and only then'
 
 test('lookup - the bookmark opened: its contribution, address and display, and its cover from the series\' page, read once', async () => {
   const pages = (/** @type {string} */ url) => (url === 'https://manhuaus.com/manga/legend-of-star-general/'
-    ? { status: 200, data: '<html><head><meta property="og:image" content="https://manhuaus.com/covers/legend.jpg"></head></html>' }
+    ? { status: 200, data: '<html><head><title>Legend of Star General &#8211; Manhua Us</title><meta property="og:image" content="https://manhuaus.com/covers/legend.jpg"></head></html>' }
     : { status: 404, data: '' });
   const env = await setup({ connectors: CONNECTORS, pages });
   try {
@@ -632,7 +632,7 @@ test('lookup - the bookmark opened: its contribution, address and display, and i
 
 test('lookup - a relative og:image made absolute; a refused page or one naming none leaves no cover, the lookup answering', async () => {
   const pages = (/** @type {string} */ url) => {
-    if (url.endsWith('/one-piece')) return { status: 200, data: "<html><meta content='/covers/op.webp' property='og:image'></html>" };
+    if (url.endsWith('/one-piece')) return { status: 200, data: "<html><meta content='One Piece' property='og:title'><meta content='/covers/op.webp' property='og:image'></html>" };
     if (url.endsWith('/manga/bleach')) return { status: 403, data: 'Just a moment...' };
     return { status: 200, data: '<html><title>no cover</title></html>' };
   };
@@ -678,5 +678,48 @@ test('lookup - with no connector cache, the bookmark still answers: a full-URL k
   } finally {
     await env.cleanup();
   }
+});
+
+test('getEntry - the series\' address for the panel\'s Open on {site}, where there is one; a list row carries none', async () => {
+  const env = await setup({ connectors: CONNECTORS });
+  try {
+    const legend = await env.instance.getEntry(LEGEND, env.ctx());
+    assert.deepEqual(legend.fields.seriesUrl, { type: 'text', value: 'https://manhuaus.com/manga/legend-of-star-general/' });
+    assert.equal((await env.instance.getEntry(ONE_PIECE, env.ctx())).fields.seriesUrl.value, 'https://mangadex.org/title/one-piece');
+    assert.equal((await env.instance.getEntry(SOLO, env.ctx())).fields.seriesUrl, undefined, 'no connector, no address');
+    const page = await env.instance.listEntries({}, { page: 1, pageSize: 10 }, env.ctx());
+    assert.ok(page.entries.every((/** @type {any} */ e) => e.fields.seriesUrl === undefined));
+    assert.equal(env.axios.calls.length, 0, 'no page read');
+  } finally {
+    await env.cleanup();
+  }
+});
+
+// Decision 7: a cover only from a page naming the series.
+
+test('lookup - a page not naming the series gives no cover: a taken-over domain\'s banner is never a cover', async () => {
+  const pages = (/** @type {string} */ url) => (url === 'https://manhuaus.com/manga/legend-of-star-general/'
+    ? { status: 200, data: '<html><head><title>DEPOBOS: Link Resmi Bandar Togel &amp; Situs Slot</title><meta property="og:image" content="https://cdn.example/banner.png"></head></html>' }
+    : { status: 404, data: '' });
+  const env = await setup({ connectors: CONNECTORS, pages });
+  try {
+    const legend = await env.instance.lookup(LEGEND, env.ctx());
+    assert.equal(legend.display.cover, undefined);
+    assert.equal(legend.canonicalUrl, 'https://manhuaus.com/manga/legend-of-star-general/', 'the address stays: it is HakuNeko\'s');
+  } finally {
+    await env.cleanup();
+  }
+});
+
+test('the page names the series - its title or og:title, any case, entities decoded; a shorter site name held by the title', () => {
+  const page = (/** @type {string} */ title, og = '') => `<html><head><title>${title}</title>${og ? `<meta property="og:title" content="${og}">` : ''}</head></html>`;
+  assert.equal(map.pageNamesSeries(page('Read Tales of Demons and Gods &#8211; Night Comic'), ['Tales of Demons and Gods']), true);
+  assert.equal(map.pageNamesSeries(page('Home', 'TALES OF DEMONS &amp; GODS'), ['Tales of Demons & Gods']), true);
+  assert.equal(map.pageNamesSeries(page('Tales of Demons and Gods'), ['Tales of Demons and Gods – Original English Version']), true, 'the site\'s shorter name');
+  assert.equal(map.pageNamesSeries(page('Gods'), ['Tales of Demons and Gods']), false, 'too short to stand for it');
+  assert.equal(map.pageNamesSeries(page('DEPOBOS: Link Resmi Bandar Togel & Situs Slot'), ['A Boy Raised by the Ultimate Dragon']), false);
+  assert.equal(map.pageNamesSeries('<html></html>', ['One Piece']), false, 'no title, no cover');
+  assert.equal(map.pageNamesSeries(page("Hero's Return", "Hero's Return - Site"), ["Hero's Return"]), true, 'an apostrophe in a quoted attribute');
+  assert.equal(map.pageNamesSeries(page('나 혼자만 레벨업'), ['나 혼자만 레벨업']), true, 'any script');
 });
 
