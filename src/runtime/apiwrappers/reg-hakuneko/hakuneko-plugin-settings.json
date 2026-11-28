@@ -53,6 +53,20 @@
         ]
       }
     },
+    "connectorCachePath": {
+      "type": "path",
+      "required": true,
+      "default": "%USER_HOME%\\AppData\\Local\\hakuneko-desktop\\cache",
+      "isBasic": true,
+      "label": "HakuNeko connector cache",
+      "description": "HakuNeko's cache folder, where its site list gives each site's address: a result's link and its cover. Without it, results show their site's name only",
+      "readOnly": false,
+      "category": "general",
+      "order": 35,
+      "uiHints": {
+        "pathType": "directory"
+      }
+    },
     "search.resultCap": {
       "type": "number",
       "required": true,
@@ -73,6 +87,7 @@
     "downloadBaseDir": "",
     "bookmarksPath": "",
     "chaptermarksPath": "",
+    "connectorCachePath": "%USER_HOME%\\AppData\\Local\\hakuneko-desktop\\cache",
     "search.resultCap": 25
   }
 }

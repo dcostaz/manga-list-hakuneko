@@ -24,7 +24,7 @@ test('manifest - reflects plugin-package.json and injects hostApiVersion', () =>
   assert.equal(manifest.workspace.workspaceId, 'plugin:hakuneko');
   assert.equal(manifest.entrypoints.pluginModule, 'apiwrappers/reg-hakuneko/hakuneko-plugin.cjs');
   assert.deepEqual(manifest.filePathOptions.fields.map((/** @type {any} */ f) => [f.key, f.kind]), [
-    ['downloadBaseDir', 'directory'], ['bookmarksPath', 'file'], ['chaptermarksPath', 'file'],
+    ['downloadBaseDir', 'directory'], ['bookmarksPath', 'file'], ['chaptermarksPath', 'file'], ['connectorCachePath', 'directory'],
   ]);
   assert.equal(manifest.entrypoints.settingsFile, 'apiwrappers/reg-hakuneko/hakuneko-plugin-settings.json');
 });
