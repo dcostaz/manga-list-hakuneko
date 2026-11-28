@@ -164,6 +164,18 @@ function cardSummary(bookmark) {
 }
 
 /**
+ * The page's cover: its `og:image` (either attribute order, either quote), or '' when it names none.
+ * @param {unknown} html
+ * @returns {string}
+ */
+function ogImage(html) {
+  if (typeof html !== 'string') return '';
+  const m = html.match(/<meta[^>]+property=["']og:image["'][^>]+content=["']([^"']+)["']/i)
+    || html.match(/<meta[^>]+content=["']([^"']+)["'][^>]+property=["']og:image["']/i);
+  return m ? m[1] : '';
+}
+
+/**
  * The series' address on its site: the series key when it is a full URL, else the site's address joined with the key
  * when the key is a path from the site's root (`/manga/…`); null otherwise (no address for the site, or a key that is
  * an id, not a path).
@@ -301,6 +313,6 @@ function matchScore(sTerm, sTitle, opts) {
 module.exports = {
   encodeEntryId, decodeEntryId, isValidBookmark, bookmarksById, indexChaptermarks, chapterTitleOf, parseChapterTitle,
   formatChapterTitle, connectorLabel, deriveFolder, canonicalUrl, seriesAddress, readingListEntry, contribution, cardSummary,
-  entryRecord,
+  entryRecord, ogImage,
   workspaceEntry, resolveSort, levenshtein, matchScore,
 };
