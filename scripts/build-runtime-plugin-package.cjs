@@ -5,6 +5,7 @@ const fs = require('fs');
 const path = require('path');
 const archiver = require('archiver');
 const { PLUGIN_CONTRACT_VERSION } = require('@manga-list/plugin-sdk');
+const pkg = require('../package.json');
 
 const ROOT_DIR = path.resolve(__dirname, '..');
 const DIST_DIR = path.join(ROOT_DIR, 'dist');
@@ -95,6 +96,21 @@ function readJsonObjectFile(fullPath, label) {
   return parsed;
 }
 
+/**
+ * The package's own version (contract §1.4, A40): package.json's, `MAJOR.MINOR.PATCH`; the host ranks two packages of
+ * one plugin by it. Major and minor follow the manifest's contract; the patch counts the releases at that contract.
+ * @param {unknown} version
+ * @returns {string}
+ */
+function packageVersionOf(version) {
+  const value = typeof version === 'string' ? version.trim() : '';
+  if (!/^\d+\.\d+\.\d+$/.test(value)) {
+    throw new Error(`package.json version must be MAJOR.MINOR.PATCH, the manifest's packageVersion (A40); got '${String(version)}'`);
+  }
+  return value;
+}
+
+/** The manifest the package ships: the source's, with hostApiVersion and the package's own version (never by hand). */
 function buildManifest(hostApiVersion) {
   const pluginPackage = readJsonObjectFile(MANIFEST_PATH, 'plugin-package.json');
   const contractVersion = typeof pluginPackage.pluginContractVersion === 'string' ? pluginPackage.pluginContractVersion : '1.0.0';
@@ -106,6 +122,7 @@ function buildManifest(hostApiVersion) {
   return {
     ...pluginPackage,
     hostApiVersion,
+    packageVersion: packageVersionOf(pkg.version),
   };
 }
 
@@ -160,4 +177,4 @@ if (require.main === module) {
   });
 }
 
-module.exports = { buildManifest, buildHakunekoPackage, collectTree };
+module.exports = { buildManifest, packageVersionOf, buildHakunekoPackage, collectTree };

@@ -7,7 +7,7 @@ const path = require('path');
 const fs = require('fs');
 const os = require('os');
 
-const { buildManifest, buildHakunekoPackage, collectTree } = require(path.join(
+const { buildManifest, packageVersionOf, buildHakunekoPackage, collectTree } = require(path.join(
   __dirname, '..', '..', 'scripts', 'build-runtime-plugin-package.cjs',
 ));
 const { PLUGIN_CONTRACT_VERSION } = require('@manga-list/plugin-sdk');
@@ -94,4 +94,12 @@ test('the package - the definition and its layers, the manifest at the root and 
 
 test('collectTree - returns [] for an absent directory, does not throw', () => {
   assert.deepEqual(collectTree(path.join(os.tmpdir(), 'definitely-not-here-hakuneko'), 'web'), []);
+});
+
+test("manifest - packageVersion is package.json's, MAJOR.MINOR.PATCH, never one written by hand (A40)", () => {
+  assert.equal(buildManifest('1.0.0').packageVersion, require('../../package.json').version);
+  assert.equal(packageVersionOf('4.10.2'), '4.10.2');
+  for (const bad of ['4.4', 'v4.4.1', '4.4.1-beta.1', '', undefined]) {
+    assert.throws(() => packageVersionOf(bad), /must be MAJOR\.MINOR\.PATCH/, String(bad));
+  }
 });
