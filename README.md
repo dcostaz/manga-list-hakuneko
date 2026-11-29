@@ -75,6 +75,11 @@ npm run build      # dist/hakuneko-adapter-<contract>-<commit>.zip
 `tests/fixtures/golden-4.0.*` hold what the `adapter-4.0-final` adapter wrote for `golden-input.cjs`; a push and a
 Join List must write the same bytes. The zip never bundles the SDK: the host stages its own copy.
 
+The build writes the manifest's `packageVersion` from `package.json`'s `version` (contract §1.4, A40); never write it
+by hand. With two packages of the plugin on disk, the host loads the one with the higher `packageVersion`, so every
+release moves the version: major and minor follow the manifest's `pluginContractVersion`, the patch counts the
+releases at that contract.
+
 ## License
 
 MIT
