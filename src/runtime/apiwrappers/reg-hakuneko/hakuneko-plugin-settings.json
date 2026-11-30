@@ -3,7 +3,7 @@
     "componentName": "HakunekoSettings",
     "description": "HakuNeko adapter settings",
     "version": "1.0.0",
-    "settingsContractVersion": "1.1.0",
+    "settingsContractVersion": "1.2.0",
     "categories": [
       {
         "id": "general",
@@ -14,7 +14,9 @@
         "page": "HakuNeko",
         "pageOrder": 20,
         "group": "Plugin settings",
-        "groupOrder": 50
+        "groupOrder": 50,
+        "pageIcon": "package",
+        "pageDescription": "How Manga List reads HakuNeko's downloads and bookmarks. A saved change takes effect at once."
       },
       {
         "id": "performance",
