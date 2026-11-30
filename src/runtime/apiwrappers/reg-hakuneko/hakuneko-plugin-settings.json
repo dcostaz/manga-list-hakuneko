@@ -3,7 +3,31 @@
     "componentName": "HakunekoSettings",
     "description": "HakuNeko adapter settings",
     "version": "1.0.0",
-    "settingsContractVersion": "1.0.0"
+    "settingsContractVersion": "1.1.0",
+    "categories": [
+      {
+        "id": "general",
+        "icon": "settings",
+        "order": 10,
+        "label": "Folders and files",
+        "description": "",
+        "page": "HakuNeko",
+        "pageOrder": 20,
+        "group": "Plugin settings",
+        "groupOrder": 50
+      },
+      {
+        "id": "performance",
+        "icon": "speed",
+        "order": 30,
+        "label": "Search",
+        "description": "",
+        "page": "HakuNeko",
+        "pageOrder": 20,
+        "group": "Plugin settings",
+        "groupOrder": 50
+      }
+    ]
   },
   "schema": {
     "downloadBaseDir": {
@@ -11,18 +35,19 @@
       "required": true,
       "default": "",
       "isBasic": true,
-      "label": "Manga base directory",
+      "label": "Download folder",
       "description": "Base directory shared by Hakuneko and manga-list. Folder matching uses {downloadBaseDir}/{mangaTitle}/",
       "readOnly": false,
       "category": "general",
-      "order": 10
+      "order": 10,
+      "helpText": "The folder HakuNeko and Manga List share. Each series is matched to a folder named after its title."
     },
     "bookmarksPath": {
       "type": "path",
       "required": true,
       "default": "",
       "isBasic": true,
-      "label": "Hakuneko bookmarks file",
+      "label": "HakuNeko bookmarks file",
       "description": "Full path to hakuneko.bookmarks JSON file",
       "readOnly": false,
       "category": "general",
@@ -30,17 +55,24 @@
       "uiHints": {
         "pathType": "file",
         "filters": [
-          { "name": "Hakuneko bookmarks", "extensions": ["bookmarks", "json"] },
-          { "name": "All files", "extensions": ["*"] }
+          {
+            "name": "Hakuneko bookmarks",
+            "extensions": ["bookmarks", "json"]
+          },
+          {
+            "name": "All files",
+            "extensions": ["*"]
+          }
         ]
-      }
+      },
+      "helpText": "The hakuneko.bookmarks file."
     },
     "chaptermarksPath": {
       "type": "path",
       "required": true,
       "default": "",
       "isBasic": true,
-      "label": "Hakuneko chaptermarks file",
+      "label": "HakuNeko chapter marks file",
       "description": "Full path to hakuneko.chaptermarks JSON file",
       "readOnly": false,
       "category": "general",
@@ -48,31 +80,39 @@
       "uiHints": {
         "pathType": "file",
         "filters": [
-          { "name": "Hakuneko chaptermarks", "extensions": ["chaptermarks", "json"] },
-          { "name": "All files", "extensions": ["*"] }
+          {
+            "name": "Hakuneko chaptermarks",
+            "extensions": ["chaptermarks", "json"]
+          },
+          {
+            "name": "All files",
+            "extensions": ["*"]
+          }
         ]
-      }
+      },
+      "helpText": "The hakuneko.chaptermarks file."
     },
     "connectorCachePath": {
       "type": "path",
       "required": true,
       "default": "%USER_HOME%\\AppData\\Local\\hakuneko-desktop\\cache",
       "isBasic": true,
-      "label": "HakuNeko connector cache",
+      "label": "HakuNeko cache folder",
       "description": "HakuNeko's cache folder, where its site list gives each site's address: a result's link and its cover. Without it, results show their site's name only",
       "readOnly": false,
       "category": "general",
-      "order": 35,
+      "order": 40,
       "uiHints": {
         "pathType": "directory"
-      }
+      },
+      "helpText": "Where HakuNeko's list of sites gives each site's address."
     },
     "search.resultCap": {
       "type": "number",
       "required": true,
       "default": 25,
       "isBasic": true,
-      "label": "Search result cap",
+      "label": "Results when every match is asked for",
       "description": "How many bookmarks this source gives when Tracker Search asks for every match",
       "validation": {
         "min": 1,
@@ -80,7 +120,8 @@
       },
       "readOnly": false,
       "category": "performance",
-      "order": 40
+      "order": 10,
+      "helpText": "How many bookmarks HakuNeko gives when Tracker Search asks for every match."
     }
   },
   "settings": {
