@@ -237,12 +237,23 @@ function seriesAddress(bookmark, site) {
 }
 
 /**
+ * The record's download folder from the folder check: whether it exists, or absent when it was not checked (the share
+ * did not answer in time; Manga List Plan-2026Q4-read-now-follow-ups, Decision 6), since `exists` holds yes or no only.
+ * @param {string} folderPath
+ * @param {'present' | 'missing' | 'unchecked'} state
+ * @returns {PluginDisplayFolder | undefined}
+ */
+function displayFolder(folderPath, state) {
+  return state === 'unchecked' ? undefined : { path: folderPath, exists: state === 'present' };
+}
+
+/**
  * A32: the record a search candidate carries, without its identity: the bookmark's title, its site (the connector's id
  * and label, its address when the connector cache gives one, the series key as `path` when it is not a full URL), the
  * last chapter read, the download folder, and the series' address as its one link (`seriesAddress`). HakuNeko holds no
  * cover, status, genres or description; a field it does not hold is absent.
  * @param {Bookmark} bookmark
- * @param {{ chapterByKey: Map<string, Chaptermark>, folder: PluginDisplayFolder, sites?: Map<string, ConnectorSite> }} held
+ * @param {{ chapterByKey: Map<string, Chaptermark>, folder?: PluginDisplayFolder, sites?: Map<string, ConnectorSite> }} held
  * @returns {PluginEntryRecord}
  */
 function entryRecord(bookmark, { chapterByKey, folder, sites }) {
@@ -268,7 +279,7 @@ function entryRecord(bookmark, { chapterByKey, folder, sites }) {
     ...(title ? { titles: [{ title, kind: /** @type {const} */ ('main') }] } : {}),
     ...(site ? { site } : {}),
     ...(chapter !== null ? { progress: { chapter } } : {}),
-    folder,
+    ...(folder ? { folder } : {}),
     ...(links.length ? { links } : {}),
   };
   return { ...(title ? { displayTitle: title } : {}), display };
@@ -280,7 +291,7 @@ function entryRecord(bookmark, { chapterByKey, folder, sites }) {
  * the series' address on its site where there is one (`seriesAddress`), for the panel's *Open on {site}*.
  * @param {Bookmark} bookmark
  * @param {Map<string, Chaptermark>} chapterByKey
- * @param {{ folderPath: string, present: boolean, seriesUrl?: string | null }} [detail]
+ * @param {{ folderPath: string, folder: 'present' | 'missing' | 'unchecked', seriesUrl?: string | null }} [detail]
  */
 function workspaceEntry(bookmark, chapterByKey, detail) {
   /** @type {Record<string, { type: string, value: unknown }>} */
@@ -291,7 +302,7 @@ function workspaceEntry(bookmark, chapterByKey, detail) {
   };
   if (detail) {
     fields.folderPath = { type: 'text', value: detail.folderPath };
-    fields.folderMatch = { type: 'status', value: detail.present ? 'present' : 'missing' };
+    fields.folderMatch = { type: 'status', value: detail.folder };
     if (detail.seriesUrl) fields.seriesUrl = { type: 'text', value: detail.seriesUrl };
   }
   return { pluginEntryId: encodeEntryId(bookmark.key.connector, bookmark.key.manga), title: bookmark.title.manga, fields };
@@ -360,6 +371,6 @@ function matchScore(sTerm, sTitle, opts) {
 module.exports = {
   encodeEntryId, decodeEntryId, isValidBookmark, bookmarksById, indexChaptermarks, chapterTitleOf, parseChapterTitle,
   formatChapterTitle, connectorLabel, deriveFolder, canonicalUrl, seriesAddress, readingListEntry, contribution, cardSummary,
-  entryRecord, ogImage, pageNamesSeries, titleKey,
+  displayFolder, entryRecord, ogImage, pageNamesSeries, titleKey,
   workspaceEntry, resolveSort, levenshtein, matchScore,
 };

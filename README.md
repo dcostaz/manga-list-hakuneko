@@ -2,7 +2,7 @@
 
 An adapter plugin for [manga-list](https://github.com/dcostaz/manga-list) over
 [HakuNeko Desktop](https://hakuneko.download/)'s bookmark files, built on
-[`@manga-list/plugin-sdk`](https://github.com/dcostaz/manga-list-plugin-sdk), contract **4.9.0**.
+[`@manga-list/plugin-sdk`](https://github.com/dcostaz/manga-list-plugin-sdk), contract **4.10.0**.
 
 HakuNeko has no remote API: the plugin reads and writes its `hakuneko.bookmarks` and `hakuneko.chaptermarks` JSON files
 directly. The files' paths are the access grant, sent by the host with each call; no credential is involved. The
@@ -23,11 +23,20 @@ the detail panel; a title manga-list holds under another of HakuNeko's entries i
 workspace shows only the actions the signed-in user may use (`getUserActs`, `onUserActsChanged`, A45), and *Find in
 mangalist* on every row, which searches manga-list by the title (A44).
 
+**What 4.10.0 changed** (`Plan-2026Q4-read-now-follow-ups`): *Add to mangalist* on a title whose match in manga-list
+is already linked to another of HakuNeko's entries is asked about first, in the box *Read*'s question uses: *Bookmark
+it* sends `bookmark` again naming that title (`bookmarkEntry`), which bookmarks it in manga-list and leaves this entry
+unlinked; *Cancel* does nothing (A46). The folder check no longer blocks: one check of the download folder at a time,
+asynchronous, answered within 3 seconds. Past that, or while another check is unanswered, the folder is *not checked*:
+`getEntry`'s `folderMatch` is `unchecked` and the panel says the share did not answer, keeping *Open folder*; a search
+candidate's and `lookup`'s record carry no `folder`.
+
 ## The plugin
 
 ```
 src/runtime/apiwrappers/reg-hakuneko/
-  hakuneko-source.cjs     L4  reach: the two files at the call's paths; atomic writes; unreadable → source_error
+  hakuneko-source.cjs     L4  reach: the two files at the call's paths; atomic writes; unreadable → source_error;
+                                the folder check, one at a time, 3 seconds
   hakuneko-mapping.cjs    L3b map: ids, the chapter parse, the contract's shapes, the workspace's fields
   hakuneko-downloads.cjs  L4  reach: the downloaded chapters, an archive read by its directory, one entry at a time
   hakuneko-plugin.cjs     L3a declare and bind: definePlugin({ manifest, settings, createClient, methods })
@@ -64,7 +73,8 @@ never an empty answer.
 
 - A chaptermark belongs to a bookmark when `mangaID === key.manga` **and** `connectorID === key.connector`.
 - `pluginEntryId` = `` `${key.connector}::${encodeURIComponent(key.manga)}` ``
-- The folder: `{downloadBaseDir}/{title.manga}/`
+- The folder: `{downloadBaseDir}/{title.manga}/`; checked one at a time, `present`, `missing`, or `unchecked` past 3
+  seconds or while another check is unanswered
 
 ## Settings
 

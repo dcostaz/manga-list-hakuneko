@@ -16,7 +16,6 @@
 
 const path = require('path');
 const fs = require('fs').promises;
-const fsSync = require('fs');
 const { PluginError, resultCapOf } = require('@manga-list/plugin-sdk');
 
 /**
@@ -61,6 +60,44 @@ async function writeArray(filePath, data) {
     throw new PluginError('source_error', `Failed to write ${filePath}: ${error instanceof Error ? error.message : String(error)}`);
   }
 }
+
+/** How long a folder check waits for the download folder's share before answering it as not checked. */
+const FOLDER_CHECK_BUDGET_MS = 3000;
+
+/** @typedef {'present' | 'missing' | 'unchecked'} FolderState */
+
+/**
+ * The folder check (Manga List Plan-2026Q4-read-now-follow-ups, Decisions 6 and 7): asynchronous, so it never blocks the
+ * app, and one at a time, since until the share answers a check holds one of the threads the whole app's file reads
+ * share. A folder is `present` (a directory), `missing` (anything else, any stat failure included), or `unchecked`: the
+ * check took longer than its budget, or another check was still unanswered when it was asked, so none was started.
+ * @param {{ stat: (folderPath: string) => Promise<{ isDirectory(): boolean }>, budgetMs?: number }} deps
+ * @returns {(folderPath: string | null | undefined) => Promise<FolderState>}
+ */
+function createFolderCheck({ stat, budgetMs = FOLDER_CHECK_BUDGET_MS }) {
+  let unanswered = false;
+  return (folderPath) => {
+    if (!folderPath) return Promise.resolve(/** @type {FolderState} */ ('missing'));
+    if (unanswered) return Promise.resolve(/** @type {FolderState} */ ('unchecked'));
+    unanswered = true;
+    /** @type {Promise<FolderState>} */
+    const checked = Promise.resolve()
+      .then(() => stat(folderPath))
+      .then(
+        (st) => /** @type {FolderState} */ (st.isDirectory() ? 'present' : 'missing'),
+        () => /** @type {FolderState} */ ('missing'),
+      )
+      .finally(() => { unanswered = false; });
+    /** @type {ReturnType<typeof setTimeout> | undefined} */
+    let timer;
+    /** @type {Promise<FolderState>} */
+    const budget = new Promise((resolve) => { timer = setTimeout(() => resolve('unchecked'), budgetMs); });
+    return Promise.race([checked, budget]).finally(() => clearTimeout(timer));
+  };
+}
+
+/** The one folder check this plugin runs at a time, across every instance and call (Decision 7). */
+const checkFolder = createFolderCheck({ stat: (folderPath) => fs.stat(folderPath) });
 
 /** @typedef {import('./hakuneko-mapping.cjs').ConnectorSite} ConnectorSite */
 
@@ -151,18 +188,12 @@ function createClient({ settings, utils }) {
       sites: () => connectorSites(paths.connectorCachePath),
       writeBookmarks: (/** @type {unknown[]} */ data) => writeArray(paths.bookmarksPath, data),
       writeChaptermarks: (/** @type {unknown[]} */ data) => writeArray(paths.chaptermarksPath, data),
-      /** @param {string} folderPath */
-      folderExists(folderPath) {
-        try {
-          return fsSync.existsSync(folderPath) && fsSync.statSync(folderPath).isDirectory();
-        } catch {
-          return false;
-        }
-      },
+      /** The title's download folder: present, missing, or not checked (`createFolderCheck`). */
+      folderState: checkFolder,
     };
   };
 }
 
 /** @typedef {ReturnType<ReturnType<typeof createClient>>} HakunekoClient */
 
-module.exports = { createClient, readArray, writeArray, readConnectorSites };
+module.exports = { createClient, createFolderCheck, FOLDER_CHECK_BUDGET_MS, readArray, writeArray, readConnectorSites };

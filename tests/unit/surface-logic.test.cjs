@@ -24,7 +24,7 @@ test('flattenEntry - unwraps list-row fields', () => {
   assert.equal(flat.folderMatch, null);
 });
 
-test('flattenEntry - detail row exposes folderPath + folderMatch boolean', () => {
+test('flattenEntry - detail row exposes folderPath + folderMatch: present, missing or unchecked', () => {
   const present = L.flattenEntry({
     pluginEntryId: 'a', fields: {
       mangaTitle: { value: 'X' },
@@ -33,10 +33,12 @@ test('flattenEntry - detail row exposes folderPath + folderMatch boolean', () =>
     },
   });
   assert.equal(present.folderPath, '/manga/X/');
-  assert.equal(present.folderMatch, true);
+  assert.equal(present.folderMatch, 'present');
 
   const missing = L.flattenEntry({ pluginEntryId: 'a', fields: { folderMatch: { value: 'missing' } } });
-  assert.equal(missing.folderMatch, false);
+  assert.equal(missing.folderMatch, 'missing');
+  assert.equal(L.flattenEntry({ pluginEntryId: 'a', fields: { folderMatch: { value: 'unchecked' } } }).folderMatch, 'unchecked');
+  assert.equal(L.flattenEntry({ pluginEntryId: 'a', fields: { folderMatch: { value: 'odd' } } }).folderMatch, null);
 });
 
 test('flattenEntry - safe defaults for a bare entry', () => {
@@ -96,7 +98,7 @@ test('canUse - the acts the host says; every act while it says none (a host befo
 });
 
 test('detailActions - Read first, Add while not linked, Find on every row, the site and folder by open-url', () => {
-  const d = { seriesUrl: 'https://site.example/x', connectorLabel: 'Site', folderMatch: true, folderPath: '/m/X' };
+  const d = { seriesUrl: 'https://site.example/x', connectorLabel: 'Site', folderMatch: 'present', folderPath: '/m/X' };
   const labels = (/** @type {any[]} */ acts) => acts.map((a) => a.act);
   assert.deepEqual(labels(L.detailActions(d, false, null)), ['read', 'bookmark', 'find', 'site', 'folder']);
   assert.deepEqual(labels(L.detailActions(d, true, null)), ['read', 'find', 'site', 'folder'], 'no Add once linked');
@@ -106,7 +108,7 @@ test('detailActions - Read first, Add while not linked, Find on every row, the s
 });
 
 test('detailActions - only the acts the user may use', () => {
-  const d = { seriesUrl: 'https://site.example/x', connectorLabel: 'Site', folderMatch: true, folderPath: '/m/X' };
+  const d = { seriesUrl: 'https://site.example/x', connectorLabel: 'Site', folderMatch: 'present', folderPath: '/m/X' };
   assert.deepEqual(L.detailActions(d, false, ['get-info', 'find-in-mangalist']).map((/** @type {any} */ a) => a.act), ['find']);
   assert.deepEqual(L.detailActions(d, false, []), []);
   assert.deepEqual(L.detailActions(d, false, ['read-now', 'open-url']).map((/** @type {any} */ a) => a.act), ['read', 'site', 'folder']);
@@ -118,4 +120,35 @@ test("readOutcome - opened, the question with its entry, or neither", () => {
     { kind: 'ask', uuid: 'lt-7', title: 'Soul Land', message: 'Open it anyway?' });
   assert.deepEqual(L.readOutcome({ opened: false }), { kind: 'unknown' });
   assert.deepEqual(L.readOutcome(null), { kind: 'unknown' });
+});
+
+// ── contract 4.10.0 (Manga List Plan-2026Q4-read-now-follow-ups) ──
+
+test('bookmarkOutcome - added, the question with its entry, or failed with the words to show', () => {
+  assert.deepEqual(L.bookmarkOutcome([{ pluginEntryId: 'a', success: true }]), { kind: 'added' });
+  const message = '"Soul Land" in your Library is linked to another title here. This title stays unlinked. Bookmark it anyway?';
+  assert.deepEqual(
+    L.bookmarkOutcome([{ pluginEntryId: 'a', success: false, error: message, ask: { reason: 'linked_elsewhere', entry: { uuid: 'lt-7', title: 'Soul Land' }, message } }]),
+    { kind: 'ask', uuid: 'lt-7', title: 'Soul Land', message });
+  assert.deepEqual(L.bookmarkOutcome([{ pluginEntryId: 'a', success: false, error: 'No access' }]), { kind: 'failed', error: 'No access' });
+  assert.deepEqual(L.bookmarkOutcome([{ pluginEntryId: 'a', success: false, ask: { reason: 'other', entry: { uuid: 'x' } }, error: 'e' }]),
+    { kind: 'failed', error: 'e' }, 'only the question it knows');
+  assert.deepEqual(L.bookmarkOutcome([]), { kind: 'failed', error: 'unknown' });
+  assert.deepEqual(L.bookmarkOutcome(null), { kind: 'failed', error: 'unknown' });
+});
+
+test('folderWords - present, missing, not checked; none for an entry without the check', () => {
+  assert.equal(L.folderWords('present'), 'Present');
+  assert.equal(L.folderWords('missing'), 'Not found on disk');
+  assert.equal(L.folderWords('unchecked'), 'Not checked: the share did not answer');
+  assert.equal(L.folderWords(null), null);
+  assert.equal(L.folderWords('toString'), null);
+});
+
+test('detailActions - Open folder while present or not checked, never while missing', () => {
+  const d = (/** @type {string} */ folderMatch) => ({ seriesUrl: null, folderMatch, folderPath: '/m/X' });
+  const acts = (/** @type {any} */ e) => L.detailActions(e, true, ['open-url']).map((/** @type {any} */ a) => a.act);
+  assert.deepEqual(acts(d('present')), ['folder']);
+  assert.deepEqual(acts(d('unchecked')), ['folder']);
+  assert.deepEqual(acts(d('missing')), []);
 });
