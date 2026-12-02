@@ -71,6 +71,51 @@
     return { linked: linked, canBookmark: !linked, canFind: linked };
   }
 
+  /**
+   * Whether the signed-in user may use an act (contract §4.4, A45): the acts the host says, every act while it has said
+   * none (a host before 4.9.0).
+   * @param {string[] | null} acts
+   * @param {string} act
+   */
+  function canUse(acts, act) {
+    return !Array.isArray(acts) || acts.indexOf(act) !== -1;
+  }
+
+  /**
+   * The detail panel's actions, in order, each only when the user may use the act it asks for (contract §4.4): Read
+   * first (Manga List Plan-2026Q4-plugin-workspace-read-now, Question 3), Add to mangalist while not known to be linked,
+   * Find in mangalist on every row (it searches by title, linked or not; Decision 7), then the site and the folder.
+   * @param {{ seriesUrl?: string | null, connectorLabel?: string, folderMatch?: boolean | null, folderPath?: string | null } | null} d
+   * @param {boolean | undefined} linked undefined while not known
+   * @param {string[] | null} acts
+   * @returns {Array<{ act: string, label: string, primary?: boolean, title?: string }>}
+   */
+  function detailActions(d, linked, acts) {
+    var out = [];
+    if (canUse(acts, 'read-now')) out.push({ act: 'read', label: 'Read', primary: true });
+    if (linked !== true && canUse(acts, 'bookmark')) out.push({ act: 'bookmark', label: 'Add to mangalist' });
+    if (canUse(acts, 'find-in-mangalist')) out.push({ act: 'find', label: 'Find in mangalist' });
+    if (d && d.seriesUrl && canUse(acts, 'open-url')) {
+      out.push({ act: 'site', label: 'Open on ' + (d.connectorLabel || 'its site') + ' \u2197', title: d.seriesUrl });
+    }
+    if (d && d.folderMatch && folderUrl(d.folderPath) && canUse(acts, 'open-url')) out.push({ act: 'folder', label: 'Open folder \u2197' });
+    return out;
+  }
+
+  /**
+   * `read-now`'s answer (contract §5.3, A43): the reader opened, or a question first, when the title matches a mangalist
+   * title already linked to another of this plugin's entries.
+   * @param {unknown} data
+   * @returns {{ kind: 'opened' } | { kind: 'ask', uuid: string, title: string, message: string } | { kind: 'unknown' }}
+   */
+  function readOutcome(data) {
+    var d = /** @type {any} */ (data);
+    if (d && d.opened === false && d.ask && d.ask.entry && typeof d.ask.entry.uuid === 'string' && d.ask.entry.uuid) {
+      return { kind: 'ask', uuid: d.ask.entry.uuid, title: String(d.ask.entry.title || ''), message: String(d.ask.message || '') };
+    }
+    return d && d.opened === true ? { kind: 'opened' } : { kind: 'unknown' };
+  }
+
   /** Build a file:// URL for the local series folder, or null. */
   function folderUrl(folderPath) {
     if (typeof folderPath !== 'string' || !folderPath) return null;
@@ -93,6 +138,9 @@
     buildListRequest: buildListRequest,
     linkActionsFor: linkActionsFor,
     folderUrl: folderUrl,
+    canUse: canUse,
+    detailActions: detailActions,
+    readOutcome: readOutcome,
     pageCount: pageCount
   };
 }));

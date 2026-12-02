@@ -22,7 +22,11 @@
     selectedId: null,
     detailEntry: null,
     totalPages: 1,
-    loading: false
+    loading: false,
+    // The acts the signed-in user may use (contract §4.4); null until the host says, every act then shown.
+    acts: null,
+    // read-now's question for the selected entry: { id, uuid, message }, or null.
+    ask: null
   };
 
   function toast(msg) {
@@ -143,6 +147,7 @@
 
   // ── detail panel ────────────────────────────────────────
   function select(id) {
+    if (state.selectedId !== id) state.ask = null;
     state.selectedId = id;
     renderList();
     el.detail.hidden = false;
@@ -161,7 +166,6 @@
     var d = state.detailEntry;
     if (!d || d.pluginEntryId !== state.selectedId) return;
     var linked = state.linkByEntryId[d.pluginEntryId];
-    var acts = L.linkActionsFor({ success: linked === true });
 
     var html = '';
     html += '<h2>' + esc(d.mangaTitle) + '</h2>';
@@ -175,11 +179,19 @@
     html += '</dl>';
 
     html += '<div class="actions">';
-    if (acts.canBookmark) html += '<button class="primary" data-act="bookmark">Add to mangalist</button>';
-    if (acts.canFind) html += '<button data-act="find">Find in mangalist</button>';
-    if (d.seriesUrl) html += '<button data-act="site" title="' + esc(d.seriesUrl) + '">Open on ' + esc(d.connectorLabel || 'its site') + ' ↗</button>';
-    if (d.folderMatch && L.folderUrl(d.folderPath)) html += '<button data-act="folder">Open folder ↗</button>';
+    L.detailActions(d, linked, state.acts).forEach(function (a) {
+      html += '<button' + (a.primary ? ' class="primary"' : '') + ' data-act="' + a.act + '"' +
+        (a.title ? ' title="' + esc(a.title) + '"' : '') + '>' + esc(a.label) + '</button>';
+    });
     html += '</div>';
+
+    // read-now's question (Manga List Plan-2026Q4-plugin-workspace-read-now, Decision 10): open it, or not.
+    if (state.ask && state.ask.id === d.pluginEntryId) {
+      html += '<div class="ask" role="alertdialog" aria-label="Open this title?">';
+      html += '<p>' + esc(state.ask.message) + '</p>';
+      html += '<div class="actions"><button class="primary" data-act="read-confirm">Open it</button>' +
+        '<button data-act="read-cancel">Cancel</button></div></div>';
+    }
 
     el.detail.innerHTML = html;
     el.detail.querySelectorAll('button[data-act]').forEach(function (b) {
@@ -187,9 +199,26 @@
     });
   }
 
+  /** A read-now answer: the reader opened, or the question asked (contract §5.3, A43). */
+  function onReadAnswer(id, data) {
+    var outcome = L.readOutcome(data);
+    state.ask = outcome.kind === 'ask' ? { id: id, uuid: outcome.uuid, message: outcome.message } : null;
+    renderDetail();
+  }
+
   function runAction(act, d) {
     var id = d.pluginEntryId;
-    if (act === 'bookmark') {
+    if (act === 'read') {
+      req('read-now', { pluginEntryId: id }).then(function (data) { onReadAnswer(id, data); }).catch(function () {});
+    } else if (act === 'read-confirm' && state.ask && state.ask.id === id) {
+      var uuid = state.ask.uuid;
+      state.ask = null;
+      renderDetail();
+      req('read-now', { pluginEntryId: id, openEntry: uuid }).then(function (data) { onReadAnswer(id, data); }).catch(function () {});
+    } else if (act === 'read-cancel') {
+      state.ask = null;
+      renderDetail();
+    } else if (act === 'bookmark') {
       req('bookmark', { entries: [{ pluginEntryId: id, pluginType: 'adapter' }] }).then(function (results) {
         var ok = results && results[0] && results[0].success;
         toast(ok ? 'Added to mangalist' : ('Add failed: ' + ((results && results[0] && results[0].error) || 'unknown')));
@@ -232,6 +261,18 @@
       refreshLinkStates([ev.pluginEntryId]);
       if (ev.pluginEntryId === state.selectedId) select(state.selectedId);
     });
+  }
+
+  // The acts the signed-in user may use (contract §4.4): read once, and again whenever the host says they changed.
+  function setActs(acts) {
+    state.acts = Array.isArray(acts) ? acts : null;
+    if (state.selectedId) renderDetail();
+  }
+  if (bridge && typeof bridge.getUserActs === 'function') {
+    bridge.getUserActs().then(setActs).catch(function () { setActs(null); });
+  }
+  if (bridge && typeof bridge.onUserActsChanged === 'function') {
+    bridge.onUserActsChanged(function (ev) { setActs(ev && ev.acts); });
   }
 
   // ── boot ────────────────────────────────────────────────

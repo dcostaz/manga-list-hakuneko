@@ -2,7 +2,7 @@
 
 An adapter plugin for [manga-list](https://github.com/dcostaz/manga-list) over
 [HakuNeko Desktop](https://hakuneko.download/)'s bookmark files, built on
-[`@manga-list/plugin-sdk`](https://github.com/dcostaz/manga-list-plugin-sdk), contract **4.4.0**.
+[`@manga-list/plugin-sdk`](https://github.com/dcostaz/manga-list-plugin-sdk), contract **4.9.0**.
 
 HakuNeko has no remote API: the plugin reads and writes its `hakuneko.bookmarks` and `hakuneko.chaptermarks` JSON files
 directly. The files' paths are the access grant, sent by the host with each call; no credential is involved. The
@@ -15,12 +15,21 @@ full URL), the last chapter read, and the download folder and whether it exists.
 answers every matching bookmark up to the `search.resultCap` setting (A35, A36); without it, the answer is the one it
 always was. The candidates are the bookmarks (A38).
 
+**What 4.9.0 changed** (manga-list's *Read* from a plugin workspace, `Plan-2026Q4-plugin-workspace-read-now`): the
+plugin serves a bookmark's downloaded chapters to manga-list's reader (`retrieve.chapterList`, `retrieve.chapterPages`,
+A43): each `.cbz`, `.zip` or image folder in `{downloadBaseDir}/{title}/`, numbered where its name gives one, its
+pages in natural order, read on the user's own path grant. The workspace declares `read-now` and shows *Read* first in
+the detail panel; a title manga-list holds under another of HakuNeko's entries is asked about first (*Open it*). The
+workspace shows only the actions the signed-in user may use (`getUserActs`, `onUserActsChanged`, A45), and *Find in
+mangalist* on every row, which searches manga-list by the title (A44).
+
 ## The plugin
 
 ```
 src/runtime/apiwrappers/reg-hakuneko/
   hakuneko-source.cjs     L4  reach: the two files at the call's paths; atomic writes; unreadable → source_error
   hakuneko-mapping.cjs    L3b map: ids, the chapter parse, the contract's shapes, the workspace's fields
+  hakuneko-downloads.cjs  L4  reach: the downloaded chapters, an archive read by its directory, one entry at a time
   hakuneko-plugin.cjs     L3a declare and bind: definePlugin({ manifest, settings, createClient, methods })
   plugin-package.json     the manifest
   hakuneko-plugin-settings.json  the settings document { metadata, schema, settings }
@@ -32,6 +41,8 @@ src/runtime/web/          the workspace surface (contract §4)
 | `file-path` | — | `downloadBaseDir`, `bookmarksPath`, `chaptermarksPath` arrive in each call (`filePathOptions.fields`); never read from settings. |
 | `search.query` | `search` | Candidates over the bookmarks, best first: exact title 1.0, containment 0.70–0.95, fuzzy 0.70–0.85; up to `options.limit` (10), or with `allHits` every match up to `search.resultCap`. Each carries `detail`: title, site, last chapter read, folder; a full-URL key as its one link. No `search.lookup`: a bookmark's record is all HakuNeko holds. |
 | `enrich` | `enrich` | Identity, connector, the derived folder, the last chapter read. |
+| `retrieve.chapterList` | `listChapters` | The downloaded chapters in `{downloadBaseDir}/{title}/`: each `.cbz`, `.zip` or image folder, by number then name, `chapterNumber` where the name gives one; none when the folder is not there. No language concept. |
+| `retrieve.chapterPages` | `listPages`, `downloadPage` | A chapter's images in natural order, the key the image's name; an archive read by its central directory, one entry inflated at a time; nothing outside the folder. |
 | `sync.pull` | `pullProgress` | On the list: `status: 'bookmarks'` and the chaptermark's chapter; off it, every field null. |
 | `sync.push` | `pushProgress` | The chapter axis only; one atomic write per batch, made once; never creates a bookmark. |
 | `sync.list`, `watch.list` | `getReadingList` | Every bookmark, `status: 'bookmarks'`, the chapter parsed in the plugin, `altTitles: null` (a bookmark has one title). The bookmarks file is the source's whole holding: `watchOptions.wholeHolding: true`. |
