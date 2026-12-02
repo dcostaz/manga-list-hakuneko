@@ -144,16 +144,21 @@ module.exports = definePlugin({
       if (!answered.length) return [];
       const chapterByKey = map.indexChaptermarks(await client.chaptermarks());
       const sites = await client.sites();
-      return answered.map(({ pluginEntryId, bookmark, confidence }) => {
+      /** @type {PluginMatchCandidate[]} */
+      const candidates = [];
+      // One folder at a time (Decision 7): a share that does not answer costs one budget, the rest not checked at once.
+      for (const { pluginEntryId, bookmark, confidence } of answered) {
         const folderPath = map.deriveFolder(client.downloadBaseDir, bookmark.title.manga);
-        return {
+        const folder = map.displayFolder(folderPath, await client.folderState(folderPath));
+        candidates.push({
           pluginEntryId,
           title: bookmark.title.manga,
           confidence,
           canonicalUrl: map.seriesAddress(bookmark, sites.get(bookmark.key.connector)),
-          detail: map.entryRecord(bookmark, { chapterByKey, folder: { path: folderPath, exists: client.folderExists(folderPath) }, sites }),
-        };
-      });
+          detail: map.entryRecord(bookmark, { chapterByKey, folder, sites }),
+        });
+      }
+      return candidates;
     },
 
     /**
@@ -170,7 +175,8 @@ module.exports = definePlugin({
       const chapterByKey = map.indexChaptermarks(await client.chaptermarks());
       const sites = await client.sites();
       const folderPath = map.deriveFolder(client.downloadBaseDir, bookmark.title.manga);
-      const record = map.entryRecord(bookmark, { chapterByKey, folder: { path: folderPath, exists: client.folderExists(folderPath) }, sites });
+      const folder = map.displayFolder(folderPath, await client.folderState(folderPath));
+      const record = map.entryRecord(bookmark, { chapterByKey, folder, sites });
       const address = map.seriesAddress(bookmark, sites.get(bookmark.key.connector));
       const cover = address ? await pageCover(view.http, address, [bookmark.title.manga]).catch(() => null) : null;
       return {
@@ -407,7 +413,10 @@ module.exports = definePlugin({
       return downloads.page(await seriesFolder(view, pluginEntryId), chapterId, pageKey);
     },
 
-    /** §5.4 `own-entry`: one bookmark with its derived folder and whether it exists; an unknown id is `null`. */
+    /**
+     * §5.4 `own-entry`: one bookmark with its derived folder and whether it exists (present, missing, or not checked:
+     * the share did not answer in time; Decision 6); an unknown id is `null`.
+     */
     async getEntry(view, pluginEntryId) {
       const client = clientOf(view);
       const bookmark = bookmarkFor(map.bookmarksById(await client.bookmarks()), pluginEntryId);
@@ -416,7 +425,7 @@ module.exports = definePlugin({
       const folderPath = map.deriveFolder(client.downloadBaseDir, bookmark.title.manga);
       const sites = await client.sites();
       const seriesUrl = map.seriesAddress(bookmark, sites.get(bookmark.key.connector));
-      return map.workspaceEntry(bookmark, chapterByKey, { folderPath, present: client.folderExists(folderPath), seriesUrl });
+      return map.workspaceEntry(bookmark, chapterByKey, { folderPath, folder: await client.folderState(folderPath), seriesUrl });
     },
   },
 });

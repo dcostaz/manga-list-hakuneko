@@ -15,6 +15,8 @@
 
   var SORT_FIELDS = ['mangaTitle', 'connectorLabel'];
   var PAGE_SIZE = 50;
+  var FOLDER_STATES = ['present', 'missing', 'unchecked'];
+  var FOLDER_WORDS = { present: 'Present', missing: 'Not found on disk', unchecked: 'Not checked: the share did not answer' };
 
   /** Flatten a PluginWorkspaceEntry ({ pluginEntryId, fields: { name: { value } } }). */
   function flattenEntry(entry) {
@@ -31,7 +33,8 @@
       chapterTitle: v('chapterTitle') || null,
       // detail-only (getEntry) — absent on list rows
       folderPath: typeof v('folderPath') === 'string' ? v('folderPath') : null,
-      folderMatch: v('folderMatch') === 'present' ? true : (v('folderMatch') === 'missing' ? false : null),
+      // 'present', 'missing', or 'unchecked' when the share did not answer in time (contract 4.10.0); null when absent
+      folderMatch: FOLDER_STATES.indexOf(v('folderMatch')) !== -1 ? v('folderMatch') : null,
       // the series' page on its site (detail-only): a web address, or null
       seriesUrl: typeof v('seriesUrl') === 'string' && /^https?:\/\//i.test(v('seriesUrl')) ? v('seriesUrl') : null
     };
@@ -84,8 +87,10 @@
   /**
    * The detail panel's actions, in order, each only when the user may use the act it asks for (contract §4.4): Read
    * first (Manga List Plan-2026Q4-plugin-workspace-read-now, Question 3), Add to mangalist while not known to be linked,
-   * Find in mangalist on every row (it searches by title, linked or not; Decision 7), then the site and the folder.
-   * @param {{ seriesUrl?: string | null, connectorLabel?: string, folderMatch?: boolean | null, folderPath?: string | null } | null} d
+   * Find in mangalist on every row (it searches by title, linked or not; Decision 7), then the site and the folder: the
+   * folder while it is present, and while it is not checked (the share did not answer; Manga List
+   * Plan-2026Q4-read-now-follow-ups, Decision 6).
+   * @param {{ seriesUrl?: string | null, connectorLabel?: string, folderMatch?: string | null, folderPath?: string | null } | null} d
    * @param {boolean | undefined} linked undefined while not known
    * @param {string[] | null} acts
    * @returns {Array<{ act: string, label: string, primary?: boolean, title?: string }>}
@@ -98,8 +103,30 @@
     if (d && d.seriesUrl && canUse(acts, 'open-url')) {
       out.push({ act: 'site', label: 'Open on ' + (d.connectorLabel || 'its site') + ' \u2197', title: d.seriesUrl });
     }
-    if (d && d.folderMatch && folderUrl(d.folderPath) && canUse(acts, 'open-url')) out.push({ act: 'folder', label: 'Open folder \u2197' });
+    var folderOpen = d && (d.folderMatch === 'present' || d.folderMatch === 'unchecked');
+    if (folderOpen && folderUrl(d.folderPath) && canUse(acts, 'open-url')) out.push({ act: 'folder', label: 'Open folder \u2197' });
     return out;
+  }
+
+  /** The panel's words for the folder check, or null when the entry carries none. @param {string | null | undefined} state */
+  function folderWords(state) {
+    return Object.prototype.hasOwnProperty.call(FOLDER_WORDS, String(state)) ? FOLDER_WORDS[/** @type {string} */ (state)] : null;
+  }
+
+  /**
+   * `bookmark`'s answer for one entry (contract \u00a75.1, A46): added; a question first, when the title's match in mangalist
+   * is already linked to another of this plugin's entries; or failed, with the words to show.
+   * @param {unknown} results
+   * @returns {{ kind: 'added' } | { kind: 'ask', uuid: string, title: string, message: string } | { kind: 'failed', error: string }}
+   */
+  function bookmarkOutcome(results) {
+    var row = Array.isArray(results) ? /** @type {any} */ (results[0]) : null;
+    if (row && row.success === true) return { kind: 'added' };
+    var ask = row && row.ask;
+    if (ask && ask.reason === 'linked_elsewhere' && ask.entry && typeof ask.entry.uuid === 'string' && ask.entry.uuid) {
+      return { kind: 'ask', uuid: ask.entry.uuid, title: String(ask.entry.title || ''), message: String(ask.message || row.error || '') };
+    }
+    return { kind: 'failed', error: String((row && row.error) || 'unknown') };
   }
 
   /**
@@ -141,6 +168,8 @@
     canUse: canUse,
     detailActions: detailActions,
     readOutcome: readOutcome,
+    bookmarkOutcome: bookmarkOutcome,
+    folderWords: folderWords,
     pageCount: pageCount
   };
 }));

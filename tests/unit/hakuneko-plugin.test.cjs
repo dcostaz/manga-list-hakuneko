@@ -181,10 +181,10 @@ test('the contract suite, the adapter cases among them, passes with 0 failures',
   }
 });
 
-test('the descriptor and manifest: contract 4.9.0, file-path declared by its four path settings, the whole holding', () => {
+test('the descriptor and manifest: contract 4.10.0, file-path declared by its four path settings, the whole holding', () => {
   assert.equal(descriptor.pluginName, 'hakuneko');
   assert.equal(descriptor.displayName, 'HakuNeko');
-  assert.equal(manifest.pluginContractVersion, '4.9.0');
+  assert.equal(manifest.pluginContractVersion, '4.10.0');
   assert.deepEqual(manifest.filePathOptions.fields.map((/** @type {any} */ f) => f.key), ['downloadBaseDir', 'bookmarksPath', 'chaptermarksPath', 'connectorCachePath']);
   assert.deepEqual(manifest.watchOptions, { wholeHolding: true }, 'every bookmark is on the list read (A28)');
   assert.ok(manifest.capabilities.includes('subscribe.add') && manifest.capabilities.includes('subscribe.remove'), 'add declares remove (A29)');
@@ -748,3 +748,69 @@ test('the page names the series - its title or og:title, any case, entities deco
   assert.equal(map.pageNamesSeries(page('나 혼자만 레벨업'), ['나 혼자만 레벨업']), true, 'any script');
 });
 
+
+// ── contract 4.10.0: the folder check never blocks (Manga List Plan-2026Q4-read-now-follow-ups, Decisions 6 and 7) ──
+
+const { createFolderCheck, FOLDER_CHECK_BUDGET_MS } = require(path.join(REG, 'hakuneko-source.cjs'));
+
+/** A stat that answers when told to: `release(isDirectory)` or `fail()`. */
+function heldStat() {
+  /** @type {Array<{ resolve: (v: any) => void, reject: (e: any) => void }>} */
+  const pending = [];
+  let calls = 0;
+  return {
+    get calls() { return calls; },
+    stat: () => { calls += 1; return new Promise((resolve, reject) => { pending.push({ resolve, reject }); }); },
+    release: (/** @type {boolean} */ dir) => { const p = pending.shift(); if (p) p.resolve({ isDirectory: () => dir }); },
+    fail: () => { const p = pending.shift(); if (p) p.reject(Object.assign(new Error('ENOENT'), { code: 'ENOENT' })); },
+  };
+}
+
+test('folder check - a 3-second budget', () => {
+  assert.equal(FOLDER_CHECK_BUDGET_MS, 3000);
+});
+
+test('folder check - present, missing, any stat failure missing, no path missing', async () => {
+  const held = heldStat();
+  const check = createFolderCheck({ stat: held.stat, budgetMs: 1000 });
+  const a = check('/m/A'); await Promise.resolve(); held.release(true);
+  assert.equal(await a, 'present');
+  const b = check('/m/B'); await Promise.resolve(); held.release(false);
+  assert.equal(await b, 'missing', 'a file, not a folder');
+  const c = check('/m/C'); await Promise.resolve(); held.fail();
+  assert.equal(await c, 'missing');
+  assert.equal(await check(''), 'missing');
+  assert.equal(held.calls, 3, 'no stat for no path');
+});
+
+test('folder check - past the budget not checked; while unanswered every check not checked at once, no second stat', async () => {
+  const held = heldStat();
+  const check = createFolderCheck({ stat: held.stat, budgetMs: 20 });
+  const started = Date.now();
+  assert.equal(await check('/m/A'), 'unchecked', 'the share did not answer within the budget');
+  assert.ok(Date.now() - started < 1000);
+  const t = Date.now();
+  assert.equal(await check('/m/B'), 'unchecked', 'the first is still unanswered');
+  assert.ok(Date.now() - t < 15, 'answered at once, not after a budget');
+  assert.equal(held.calls, 1, 'one check of the share at a time');
+  held.release(true);
+  await new Promise((resolve) => setImmediate(resolve));
+  const next = check('/m/C'); await Promise.resolve(); held.release(true);
+  assert.equal(await next, 'present', 'checked again once the first answered');
+  assert.equal(held.calls, 2);
+});
+
+test('displayFolder - whether it exists, or absent when not checked', () => {
+  assert.deepEqual(map.displayFolder('/m/A/', 'present'), { path: '/m/A/', exists: true });
+  assert.deepEqual(map.displayFolder('/m/A/', 'missing'), { path: '/m/A/', exists: false });
+  assert.equal(map.displayFolder('/m/A/', 'unchecked'), undefined);
+  const record = map.entryRecord({ title: { connector: 'X', manga: 'A' }, key: { connector: 'x', manga: '/a' } }, { chapterByKey: new Map(), folder: undefined });
+  assert.equal('folder' in record.display, false, 'not checked: no folder, never a false one');
+});
+
+test('workspaceEntry - folderMatch carries the check: present, missing or unchecked', () => {
+  const bm = { title: { connector: 'X', manga: 'A' }, key: { connector: 'x', manga: '/a' } };
+  for (const folder of /** @type {const} */ (['present', 'missing', 'unchecked'])) {
+    assert.equal(map.workspaceEntry(bm, new Map(), { folderPath: '/m/A/', folder }).fields.folderMatch.value, folder);
+  }
+});
