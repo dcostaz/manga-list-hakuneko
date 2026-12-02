@@ -128,6 +128,11 @@ button.primary { background: var(--accent); border-color: var(--accent); color: 
 button:disabled { opacity: .5; cursor: default; }
 button.link-btn { border: none; background: none; color: var(--accent); padding: 4px 6px; }
 
+/* read-now's question: a title in mangalist linked to another of this plugin's entries */
+.ask { margin-top: 14px; padding: 10px 12px; border: 1px solid var(--warn); border-radius: var(--radius); background: var(--bg); }
+.ask p { margin: 0; }
+.ask .actions { margin-top: 10px; }
+
 /* ── states ──────────────────────────────────────────────── */
 .state { padding: 40px var(--pad); text-align: center; color: var(--text-dim); }
 .state.error { color: var(--warn); }

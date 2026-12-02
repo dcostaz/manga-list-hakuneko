@@ -10,8 +10,10 @@
  * Offers (manifest): `file-path`, `search.query`, `enrich`, `sync.pull`, `sync.push` (the chapter axis only),
  * `sync.list` and `watch.list` (one method, `getReadingList`; the bookmarks file is the source's whole holding, A28),
  * `subscribe.add` and `subscribe.remove` (a bookmark row's presence is membership; the manifest pushes every host status
- * to the one `bookmarks` list and pulls it as no status, A16), `watch.summary`; and the workspace surface's own-data
- * reads, `listEntries` and `getEntry` (§5.4). The files are hakuneko-source.cjs's, the shapes hakuneko-mapping.cjs's.
+ * to the one `bookmarks` list and pulls it as no status, A16), `watch.summary`, `retrieve.chapterList` and
+ * `retrieve.chapterPages` (the title's downloaded chapters, hakuneko-downloads.cjs; contract 4.9.0, A43); and the
+ * workspace surface's own-data reads, `listEntries` and `getEntry` (§5.4). The files are hakuneko-source.cjs's, the
+ * shapes hakuneko-mapping.cjs's.
  *
  * Contract 4.4.0: each search candidate carries its record (A32) — the bookmark's site, last chapter read and folder;
  * and `allHits` answers every matching bookmark up to `search.resultCap` (A35, A36). The candidates are the bookmarks
@@ -27,6 +29,10 @@ const manifest = require(path.join(__dirname, 'plugin-package.json'));
 const settings = require(path.join(__dirname, 'hakuneko-plugin-settings.json'));
 const { createClient } = require(path.join(__dirname, 'hakuneko-source.cjs'));
 const map = require(path.join(__dirname, 'hakuneko-mapping.cjs'));
+const { createDownloads } = require(path.join(__dirname, 'hakuneko-downloads.cjs'));
+
+/** The downloaded chapters this instance reads, its archives' directories kept while unchanged. */
+const downloads = createDownloads();
 
 /** @typedef {import('./hakuneko-source.cjs').HakunekoClient} HakunekoClient */
 /** @typedef {import('./hakuneko-mapping.cjs').Bookmark} Bookmark */
@@ -49,6 +55,20 @@ const clientOf = (view) => view.client;
 function bookmarkFor(byId, pluginEntryId) {
   const decoded = map.decodeEntryId(pluginEntryId);
   return decoded ? byId.get(map.encodeEntryId(decoded.connector, decoded.mangaKey)) : undefined;
+}
+
+/**
+ * A bookmark's download folder (`{downloadBaseDir}/{title}/`), the folder its chapters are read from; an id with no
+ * bookmark is `not_found`.
+ * @param {{ client: HakunekoClient }} view
+ * @param {unknown} pluginEntryId
+ * @returns {Promise<string | null>}
+ */
+async function seriesFolder(view, pluginEntryId) {
+  const client = clientOf(view);
+  const bookmark = bookmarkFor(map.bookmarksById(await client.bookmarks()), pluginEntryId);
+  if (!bookmark) throw new PluginError('not_found', `No Hakuneko bookmark for '${String(pluginEntryId)}'`);
+  return client.downloadBaseDir ? path.join(client.downloadBaseDir, bookmark.title.manga) : null;
 }
 
 /**
@@ -366,6 +386,25 @@ module.exports = definePlugin({
       });
       const start = (page - 1) * pageSize;
       return { entries: entries.slice(start, start + pageSize), totalCount: entries.length, page, pageSize };
+    },
+
+    /**
+     * `retrieve.chapterList` (A43): the bookmark's downloaded chapters, each `.cbz` or image folder in its download folder,
+     * numbered where the name gives one (A39); none when the folder is not there. No language concept.
+     * @param {string} pluginEntryId
+     */
+    async listChapters(view, pluginEntryId) {
+      return { chapters: await downloads.chapters(await seriesFolder(view, pluginEntryId)), availableLanguages: [] };
+    },
+
+    /** `retrieve.chapterPages`: a downloaded chapter's pages, in natural order. */
+    async listPages(view, pluginEntryId, chapterId) {
+      return downloads.pages(await seriesFolder(view, pluginEntryId), chapterId);
+    },
+
+    /** `retrieve.chapterPages`: one page's bytes, read from the chapter's archive or folder. */
+    async downloadPage(view, pluginEntryId, chapterId, pageKey) {
+      return downloads.page(await seriesFolder(view, pluginEntryId), chapterId, pageKey);
     },
 
     /** §5.4 `own-entry`: one bookmark with its derived folder and whether it exists; an unknown id is `null`. */

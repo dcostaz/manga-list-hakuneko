@@ -18,8 +18,8 @@ test('manifest - reflects plugin-package.json and injects hostApiVersion', () =>
   assert.equal(manifest.pluginType, 'adapter');
   assert.equal(manifest.hostApiVersion, '1.0.0');
   assert.deepEqual(manifest.capabilities, [
-    'file-path', 'search.query', 'search.lookup', 'enrich', 'sync.pull', 'sync.push', 'sync.list', 'watch.list', 'subscribe.add', 'subscribe.remove',
-    'watch.summary',
+    'file-path', 'search.query', 'search.lookup', 'enrich', 'retrieve.chapterList', 'retrieve.chapterPages', 'sync.pull', 'sync.push', 'sync.list',
+    'watch.list', 'subscribe.add', 'subscribe.remove', 'watch.summary',
   ]);
   assert.equal(manifest.workspace.workspaceId, 'plugin:hakuneko');
   assert.equal(manifest.entrypoints.pluginModule, 'apiwrappers/reg-hakuneko/hakuneko-plugin.cjs');
@@ -29,10 +29,10 @@ test('manifest - reflects plugin-package.json and injects hostApiVersion', () =>
   assert.equal(manifest.entrypoints.settingsFile, 'apiwrappers/reg-hakuneko/hakuneko-plugin-settings.json');
 });
 
-test('manifest - contract 4.8.0: pluginContractVersion and the SDK\'s constant agree', () => {
+test('manifest - contract 4.9.0: pluginContractVersion and the SDK\'s constant agree', () => {
   const manifest = buildManifest('1.0.0');
-  assert.equal(manifest.pluginContractVersion, '4.8.0');
-  assert.equal(PLUGIN_CONTRACT_VERSION, '4.8.0');
+  assert.equal(manifest.pluginContractVersion, '4.9.0');
+  assert.equal(PLUGIN_CONTRACT_VERSION, '4.9.0');
 });
 
 test('manifest - watchOptions.wholeHolding: the bookmarks file is the whole holding (A28)', () => {
@@ -57,7 +57,7 @@ test('manifest - syncOptions: chapter-only progressAxes + two-table statusVocabu
 test('manifest - workspace declares an entry surface + callbacks, no retired schema', () => {
   const ws = buildManifest('1.0.0').workspace;
   assert.equal(ws.entry, 'web/index.html');
-  assert.deepEqual(ws.callbacks, ['get-info', 'bookmark', 'find-in-mangalist', 'open-url']);
+  assert.deepEqual(ws.callbacks, ['get-info', 'bookmark', 'find-in-mangalist', 'read-now', 'open-url']);
   assert.equal(ws.components, undefined);
   assert.equal(ws.cardDisplay, undefined);
   assert.equal(ws.detailLayout, undefined);
@@ -72,7 +72,7 @@ test('web/ tree - the whole workspace.entry surface is bundled (host-capability-
   assert.ok(result.webFiles.includes('web/surface-logic.js'));
   assert.ok(result.webFiles.includes('web/styles.css'));
   for (const dest of result.webFiles) assert.match(dest, /^web\/[^\\]+$/);
-  assert.equal(result.fileCount, 5 /* FILE_MAPPINGS: three modules, the settings document, the icon */ + result.webFiles.length + 2 /* the manifest, twice */);
+  assert.equal(result.fileCount, 6 /* FILE_MAPPINGS: four modules, the settings document, the icon */ + result.webFiles.length + 2 /* the manifest, twice */);
   fs.rmSync(out, { force: true });
 });
 

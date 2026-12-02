@@ -86,3 +86,36 @@ test('flattenEntry - the series\' page for Open on {site}: a web address only, e
   assert.equal(L.flattenEntry({ pluginEntryId: 'a', fields: {} }).seriesUrl, null);
 });
 
+
+// ── contract 4.9.0 (Manga List Plan-2026Q4-plugin-workspace-read-now) ──
+
+test('canUse - the acts the host says; every act while it says none (a host before 4.9.0)', () => {
+  assert.equal(L.canUse(['read-now'], 'read-now'), true);
+  assert.equal(L.canUse(['get-info'], 'read-now'), false);
+  assert.equal(L.canUse(null, 'read-now'), true);
+});
+
+test('detailActions - Read first, Add while not linked, Find on every row, the site and folder by open-url', () => {
+  const d = { seriesUrl: 'https://site.example/x', connectorLabel: 'Site', folderMatch: true, folderPath: '/m/X' };
+  const labels = (/** @type {any[]} */ acts) => acts.map((a) => a.act);
+  assert.deepEqual(labels(L.detailActions(d, false, null)), ['read', 'bookmark', 'find', 'site', 'folder']);
+  assert.deepEqual(labels(L.detailActions(d, true, null)), ['read', 'find', 'site', 'folder'], 'no Add once linked');
+  assert.deepEqual(labels(L.detailActions(d, undefined, null)), ['read', 'bookmark', 'find', 'site', 'folder'], 'Add while not known');
+  assert.equal(L.detailActions(d, false, null)[0].primary, true, 'Read the primary action');
+  assert.equal(L.detailActions(d, false, null)[3].title, 'https://site.example/x');
+});
+
+test('detailActions - only the acts the user may use', () => {
+  const d = { seriesUrl: 'https://site.example/x', connectorLabel: 'Site', folderMatch: true, folderPath: '/m/X' };
+  assert.deepEqual(L.detailActions(d, false, ['get-info', 'find-in-mangalist']).map((/** @type {any} */ a) => a.act), ['find']);
+  assert.deepEqual(L.detailActions(d, false, []), []);
+  assert.deepEqual(L.detailActions(d, false, ['read-now', 'open-url']).map((/** @type {any} */ a) => a.act), ['read', 'site', 'folder']);
+});
+
+test("readOutcome - opened, the question with its entry, or neither", () => {
+  assert.deepEqual(L.readOutcome({ opened: true, content: 'plugin', keepsPlace: false }), { kind: 'opened' });
+  assert.deepEqual(L.readOutcome({ opened: false, ask: { reason: 'linked_elsewhere', entry: { uuid: 'lt-7', title: 'Soul Land' }, message: 'Open it anyway?' } }),
+    { kind: 'ask', uuid: 'lt-7', title: 'Soul Land', message: 'Open it anyway?' });
+  assert.deepEqual(L.readOutcome({ opened: false }), { kind: 'unknown' });
+  assert.deepEqual(L.readOutcome(null), { kind: 'unknown' });
+});

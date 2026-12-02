@@ -90,10 +90,31 @@ const SOLO = map.encodeEntryId('mangalist', '/manga/solo-leveling');
 const BLEACH = map.encodeEntryId('mangadex', '/manga/bleach');
 
 /**
+ * One Piece's downloads, as HakuNeko leaves them in its download folder (`{downloadBaseDir}/{title}/`): a `.cbz` whose
+ * pages are one deflated and one stored, a chapter folder of images, a stray file and a folder with no image.
+ * @param {string} baseDir
+ */
+async function writeDownloads(baseDir) {
+  const JSZip = require('jszip');
+  const folder = path.join(baseDir, 'One Piece');
+  await fs.mkdir(path.join(folder, 'Chapter 1101'), { recursive: true });
+  await fs.mkdir(path.join(folder, 'Extras'), { recursive: true });
+  const zip = new JSZip();
+  zip.file('002.jpg', Buffer.from('page-two'), { compression: 'STORE' });
+  zip.file('001.jpg', Buffer.from('page-one '.repeat(40)), { compression: 'DEFLATE' });
+  zip.file('ComicInfo.xml', '<ComicInfo/>');
+  await fs.writeFile(path.join(folder, 'Chapter 1100.cbz'), await zip.generateAsync({ type: 'nodebuffer' }));
+  await fs.writeFile(path.join(folder, 'Chapter 1101', '001.png'), Buffer.from('folder-page'));
+  await fs.writeFile(path.join(folder, 'notes.txt'), 'not a chapter');
+  await fs.writeFile(path.join(folder, 'Extras', 'readme.txt'), 'no image');
+}
+
+/**
  * Fixture files in a temp folder and an instance; `ctx()` is a call carrying their grant; `settings` are the instance's.
  * The connector cache is empty unless `connectors` names its files (`{ 'Name.mjs': source }`), with `version`.
  * `pages` answers the web: `(url) => { status, data }`, an empty page by default; `axios.calls` holds every request.
- * @param {{ bookmarks?: object[], chaptermarks?: object[], settings?: Record<string, unknown>, connectors?: Record<string, string>, version?: string, pages?: (url: string) => { status: number, data: unknown } }} [opts]
+ * `downloads` writes One Piece's downloaded chapters (`writeDownloads`).
+ * @param {{ bookmarks?: object[], chaptermarks?: object[], settings?: Record<string, unknown>, connectors?: Record<string, string>, version?: string, pages?: (url: string) => { status: number, data: unknown }, downloads?: boolean }} [opts]
  */
 async function setup(opts = {}) {
   const baseDir = await fs.mkdtemp(path.join(os.tmpdir(), 'hakuneko-test-'));
@@ -106,6 +127,7 @@ async function setup(opts = {}) {
   await fs.writeFile(grant.bookmarksPath, JSON.stringify(opts.bookmarks || BOOKMARKS, null, 2), 'utf8');
   await fs.writeFile(grant.chaptermarksPath, JSON.stringify(opts.chaptermarks || CHAPTERMARKS, null, 2), 'utf8');
   if (opts.connectors) await writeConnectors(grant.connectorCachePath, opts.connectors, opts.version || '1');
+  if (opts.downloads) await writeDownloads(baseDir);
   const serviceSettings = { bookmarksPath: '/never/read/from/settings', ...(opts.settings || {}) };
   const pages = opts.pages || (() => ({ status: 200, data: '<html></html>' }));
   const axios = createStubAxios((/** @type {Record<string, any>} */ config) => pages(String(config.url || '')));
@@ -115,7 +137,7 @@ async function setup(opts = {}) {
 }
 
 test('the contract suite, the adapter cases among them, passes with 0 failures', async () => {
-  const env = await setup();
+  const env = await setup({ downloads: true });
   try {
     const report = await runConformance({
       WrapperClass: descriptor.WrapperClass,
@@ -132,6 +154,9 @@ test('the contract suite, the adapter cases among them, passes with 0 failures',
         summarizeEntries: [[LEGEND, ONE_PIECE]],
         getEntry: [ONE_PIECE],
         lookup: [ONE_PIECE],
+        listChapters: [ONE_PIECE, undefined],
+        listPages: [ONE_PIECE, 'Chapter 1100.cbz'],
+        downloadPage: [ONE_PIECE, 'Chapter 1100.cbz', '001.jpg'],
       },
     });
     assert.deepEqual(report.failed, []);
@@ -156,10 +181,10 @@ test('the contract suite, the adapter cases among them, passes with 0 failures',
   }
 });
 
-test('the descriptor and manifest: contract 4.8.0, file-path declared by its four path settings, the whole holding', () => {
+test('the descriptor and manifest: contract 4.9.0, file-path declared by its four path settings, the whole holding', () => {
   assert.equal(descriptor.pluginName, 'hakuneko');
   assert.equal(descriptor.displayName, 'HakuNeko');
-  assert.equal(manifest.pluginContractVersion, '4.8.0');
+  assert.equal(manifest.pluginContractVersion, '4.9.0');
   assert.deepEqual(manifest.filePathOptions.fields.map((/** @type {any} */ f) => f.key), ['downloadBaseDir', 'bookmarksPath', 'chaptermarksPath', 'connectorCachePath']);
   assert.deepEqual(manifest.watchOptions, { wholeHolding: true }, 'every bookmark is on the list read (A28)');
   assert.ok(manifest.capabilities.includes('subscribe.add') && manifest.capabilities.includes('subscribe.remove'), 'add declares remove (A29)');
